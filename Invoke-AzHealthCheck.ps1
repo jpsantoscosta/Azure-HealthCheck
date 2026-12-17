@@ -1,6 +1,6 @@
 <#PSScriptInfo
 
-.VERSION 1.2.0
+.VERSION 1.2.1
 
 .PRERELEASESTRING
 
@@ -37,6 +37,7 @@
     v1.0.9 - Fix tenant auth warning properly: scope Get-AzSubscription to the authenticated tenant via -TenantId from Get-AzContext
     v1.1.0 - Add checks: Defender for Cloud plan coverage (Standard vs Free), stopped VMs (OS-stopped but not deallocated -- still incurring compute charges), and resource tagging gaps (RGs and VMs with no tags, or missing required tags via -RequiredTags param)
     v1.2.0 - Security: public-facing resources (App Services, Storage Accounts, and SQL servers/Managed Instances with public network access enabled) and privileged identity (permanent Owner/Contributor role assignments for users and groups that should be managed via PIM)
+    v1.2.1 - Fix resource lock detection, and errors and the subscriptions-with-issues count when the tenant has a single subscription
 #>
 
 <#
@@ -278,9 +279,9 @@ Import-Module Az.Network -DisableNameChecking -ErrorAction SilentlyContinue
 
 # Get all subs scoped to the authenticated tenant -- prevents token errors for other tenants
 $tenantId = $ctx.Tenant.Id
-$subscriptions = Get-AzSubscription -TenantId $tenantId -WarningAction SilentlyContinue |
+$subscriptions = @(Get-AzSubscription -TenantId $tenantId -WarningAction SilentlyContinue |
     Where-Object { $_.State -in @('Enabled', 'Warned') } |
-    Sort-Object Name
+    Sort-Object Name)
 
 if (-not $subscriptions) {
     throw "No subscriptions found for the current login."
@@ -419,14 +420,18 @@ foreach ($sub in $subscriptions) {
     $rgTotalSub = $rgList.Count
 
     $allLocks = @()
-    try { $allLocks = Get-AzResourceLock -AtSubscriptionLevel -ErrorAction SilentlyContinue } catch { }
+    try { $allLocks = Get-AzResourceLock -ErrorAction SilentlyContinue } catch { }
 
     foreach ($rg in $rgList) {
-        $locksForRg = $allLocks | Where-Object { $_.ResourceGroupName -eq $rg.ResourceGroupName }
+        # A subscription-scope lock (no ResourceGroupName) protects every RG in the subscription
+        $locksForRg = $allLocks | Where-Object { $_.ResourceGroupName -eq $rg.ResourceGroupName -or -not $_.ResourceGroupName }
 
+        # Az.Resources returns the level under Properties.level
         $lockLevels = $locksForRg |
-            Where-Object { $_ -and ($_.PSObject.Properties.Name -contains 'Level') } |
-            Select-Object -ExpandProperty Level -Unique -ErrorAction SilentlyContinue
+            Where-Object { $_ } |
+            ForEach-Object { if ($_.Properties -and $_.Properties.level) { $_.Properties.level } else { $_.Level } } |
+            Where-Object { $_ } |
+            Select-Object -Unique
 
         $lockCount = ($lockLevels | Measure-Object).Count
         if (-not $lockLevels) { $lockLevels = 'None' }
@@ -674,7 +679,7 @@ foreach ($sub in $subscriptions) {
             # Remove existing rows for this sub and re-add kept rows (preserve other subs)
             $vmCpuHighResults = @($vmCpuHighResults | Where-Object { $_.SubscriptionId -ne $sid }) + @($keep)
 
-            $vmHighCpuSub = $keep.Count
+            $vmHighCpuSub = @($keep).Count
         }
     }
 
@@ -1268,7 +1273,7 @@ $totalRgNoLocks       = ($govResults | Measure-Object).Count
 $totalVmNoBackup      = ($vmResults | Measure-Object).Count
 $totalStorageRisks    = ($storageResults | Where-Object { $_.RiskCategory -ne 'None' } | Measure-Object).Count
 
-$subsWithIssues = ($subStats | Where-Object HasIssue).Count
+$subsWithIssues = @($subStats | Where-Object HasIssue).Count
 $subBadGlobal   = $subsWithIssues
 $subGoodGlobal  = $totalSubs - $subsWithIssues
 
