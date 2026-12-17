@@ -1,6 +1,6 @@
 <#PSScriptInfo
 
-.VERSION 1.2.1
+.VERSION 1.2.2
 
 .PRERELEASESTRING
 
@@ -38,6 +38,7 @@
     v1.1.0 - Add checks: Defender for Cloud plan coverage (Standard vs Free), stopped VMs (OS-stopped but not deallocated -- still incurring compute charges), and resource tagging gaps (RGs and VMs with no tags, or missing required tags via -RequiredTags param)
     v1.2.0 - Security: public-facing resources (App Services, Storage Accounts, and SQL servers/Managed Instances with public network access enabled) and privileged identity (permanent Owner/Contributor role assignments for users and groups that should be managed via PIM)
     v1.2.1 - Fix resource lock detection, and errors and the subscriptions-with-issues count when the tenant has a single subscription
+    v1.2.2 - Read Key Vault purge protection, soft delete and expiry dates, and App Service public network access, from the properties Azure returns; a lock on a subscription-level resource no longer marks every resource group as locked
 #>
 
 <#
@@ -98,6 +99,21 @@ param(
 function Write-Info {
     param([string]$Message)
     Write-Host "[INFO] $Message"
+}
+
+#=============================
+# Helper: expiry date of a Key Vault secret, certificate or key, in UTC
+#=============================
+function Get-KvObjectExpiryUtc {
+    param([object]$Item)
+    # The list cmdlets return the date in a top-level Expires property; older objects carried it under Attributes.
+    $exp = $Item.Expires
+    if (-not $exp -and $Item.Attributes) { $exp = $Item.Attributes.Expires }
+    if (-not $exp) { return $null }
+    if ($exp -is [System.DateTimeOffset]) { return $exp.UtcDateTime }
+    $exp = [datetime]$exp
+    if ($exp.Kind -eq [System.DateTimeKind]::Unspecified) { return [datetime]::SpecifyKind($exp, [System.DateTimeKind]::Utc) }
+    return $exp.ToUniversalTime()
 }
 
 #=============================
@@ -423,8 +439,17 @@ foreach ($sub in $subscriptions) {
     try { $allLocks = Get-AzResourceLock -ErrorAction SilentlyContinue } catch { }
 
     foreach ($rg in $rgList) {
-        # A subscription-scope lock (no ResourceGroupName) protects every RG in the subscription
-        $locksForRg = $allLocks | Where-Object { $_.ResourceGroupName -eq $rg.ResourceGroupName -or -not $_.ResourceGroupName }
+        # A lock with no ResourceGroupName protects every RG only when its scope is the subscription itself.
+        # A lock on a subscription-level resource also has no ResourceGroupName, but its ID is not a subscription scope lock ID.
+        $locksForRg = $allLocks | Where-Object {
+            if ($_.ResourceGroupName) { $_.ResourceGroupName -eq $rg.ResourceGroupName }
+            else {
+                $lockScopeId = $null
+                if ($_.PSObject.Properties.Name -contains 'LockId' -and $_.LockId) { $lockScopeId = [string]$_.LockId }
+                elseif ($_.PSObject.Properties.Name -contains 'ResourceId' -and $_.ResourceId) { $lockScopeId = [string]$_.ResourceId }
+                [bool]($lockScopeId -and ($lockScopeId -match '^/subscriptions/[^/]+/providers/Microsoft\.Authorization/locks/'))
+            }
+        }
 
         # Az.Resources returns the level under Properties.level
         $lockLevels = $locksForRg |
@@ -787,23 +812,37 @@ foreach ($sub in $subscriptions) {
     # Key Vault - config & expiring objects
     #-------------------------
     $kvList = Get-AzKeyVault -ErrorAction SilentlyContinue
-    $now    = Get-Date
+    $now    = (Get-Date).ToUniversalTime()
     $limit  = $now.AddDays(90)
 
     foreach ($kv in $kvList) {
-        $softDelete = $false
-        $purgeProt  = $false
-
-        if ($kv.PSObject.Properties.Name -contains 'EnableSoftDelete') {
-            $softDelete = [bool]$kv.EnableSoftDelete
-        } elseif ($kv.PSObject.Properties.Name -contains 'SoftDeleteEnabled') {
-            $softDelete = [bool]$kv.SoftDeleteEnabled
+        # The vault list returns summary items without the protection flags, so read each vault itself.
+        # If that read fails, the flags are reported as Unknown, never as disabled.
+        $kvDetail = $null
+        try {
+            $kvDetail = Get-AzKeyVault -VaultName $kv.VaultName -ResourceGroupName $kv.ResourceGroupName -ErrorAction Stop
+        } catch {
+            Write-Warning "Could not read Key Vault '$($kv.VaultName)': $($_.Exception.Message)"
         }
 
-        if ($kv.PSObject.Properties.Name -contains 'EnablePurgeProtection') {
-            $purgeProt = [bool]$kv.EnablePurgeProtection
-        } elseif ($kv.PSObject.Properties.Name -contains 'PurgeProtectionEnabled') {
-            $purgeProt = [bool]$kv.PurgeProtectionEnabled
+        $softDelete = 'Unknown'
+        $purgeProt  = 'Unknown'
+
+        if ($kvDetail) {
+            $softDelete = $false
+            $purgeProt  = $false
+
+            if ($kvDetail.PSObject.Properties.Name -contains 'EnableSoftDelete') {
+                $softDelete = [bool]$kvDetail.EnableSoftDelete
+            } elseif ($kvDetail.PSObject.Properties.Name -contains 'SoftDeleteEnabled') {
+                $softDelete = [bool]$kvDetail.SoftDeleteEnabled
+            }
+
+            if ($kvDetail.PSObject.Properties.Name -contains 'EnablePurgeProtection') {
+                $purgeProt = [bool]$kvDetail.EnablePurgeProtection
+            } elseif ($kvDetail.PSObject.Properties.Name -contains 'PurgeProtectionEnabled') {
+                $purgeProt = [bool]$kvDetail.PurgeProtectionEnabled
+            }
         }
 
         $kvResults += [pscustomobject]@{
@@ -818,7 +857,7 @@ foreach ($sub in $subscriptions) {
 
         try { $secrets = Get-AzKeyVaultSecret -VaultName $kv.VaultName -ErrorAction Stop } catch { $secrets = @() }
         foreach ($sec in $secrets) {
-            $exp = $sec.Attributes.Expires
+            $exp = Get-KvObjectExpiryUtc -Item $sec
             if ($exp -and $exp -gt $now -and $exp -le $limit) {
                 $days = [math]::Round(($exp - $now).TotalDays)
                 $kvExpiryResults += [pscustomobject]@{
@@ -836,7 +875,7 @@ foreach ($sub in $subscriptions) {
 
         try { $certs = Get-AzKeyVaultCertificate -VaultName $kv.VaultName -ErrorAction Stop } catch { $certs = @() }
         foreach ($cert in $certs) {
-            $exp = $cert.Attributes.Expires
+            $exp = Get-KvObjectExpiryUtc -Item $cert
             if ($exp -and $exp -gt $now -and $exp -le $limit) {
                 $days = [math]::Round(($exp - $now).TotalDays)
                 $kvExpiryResults += [pscustomobject]@{
@@ -854,7 +893,7 @@ foreach ($sub in $subscriptions) {
 
         try { $keys = Get-AzKeyVaultKey -VaultName $kv.VaultName -ErrorAction Stop } catch { $keys = @() }
         foreach ($key in $keys) {
-            $exp = $key.Attributes.Expires
+            $exp = Get-KvObjectExpiryUtc -Item $key
             if ($exp -and $exp -gt $now -and $exp -le $limit) {
                 $days = [math]::Round(($exp - $now).TotalDays)
                 $kvExpiryResults += [pscustomobject]@{
@@ -1087,10 +1126,29 @@ foreach ($sub in $subscriptions) {
     #-------------------------
     $webApps = @()
     try { $webApps = Get-AzWebApp -ErrorAction SilentlyContinue } catch { $webApps = @() }
+    $webApps = @($webApps | Where-Object { $_ })
 
-    foreach ($app in @($webApps)) {
+    # Get-AzWebApp does not return the app's public network access, so read it from the site
+    # resource (properties.publicNetworkAccess). If that read fails, no app is reported for this subscription.
+    $siteAccess     = @{}
+    $siteAccessRead = $true
+    if ($webApps.Count -gt 0) {
+        try {
+            foreach ($site in @(Get-AzResource -ResourceType 'Microsoft.Web/sites' -ExpandProperties -ErrorAction Stop)) {
+                if ($site -and $site.ResourceId) {
+                    $siteAccess[([string]$site.ResourceId).ToLowerInvariant()] = $site.Properties.publicNetworkAccess
+                }
+            }
+        } catch {
+            $siteAccessRead = $false
+            Write-Warning "Could not read App Service network access in subscription '$sname': $($_.Exception.Message)"
+        }
+    }
+    if (-not $siteAccessRead) { $webApps = @() }
+
+    foreach ($app in $webApps) {
         $pna = $null
-        try { $pna = $app.PublicNetworkAccess } catch { }
+        if ($app.Id) { $pna = $siteAccess[([string]$app.Id).ToLowerInvariant()] }
 
         # Flag if NOT explicitly disabled (default = publicly accessible)
         if ($pna -ne 'Disabled') {
