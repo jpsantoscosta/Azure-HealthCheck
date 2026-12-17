@@ -36,8 +36,9 @@ foreach ($st in $storageAccounts) {
     try { $publicNetwork = $st.NetworkRuleSet.DefaultAction } catch { }
     try { $allowBlobPublic = $st.AllowBlobPublicAccess } catch { }
 
-    # A failed read is recorded; the account row is kept and SoftDeleteEnabled stays 'Unknown'
-    # unless the other service property read answers it.
+    # A failed read is recorded and the account row is kept. If either read failed the state is
+    # 'Unknown', whatever the other read said: a half-read account is not a pass.
+    $naBefore = $Results.NotAssessed.Count
     $blobProps = Invoke-AhcRead -Results $Results -CheckIds @('STG-004') -SubscriptionId $sid -Scope $st.StorageAccountName -ScriptBlock {
         Get-AzStorageBlobServiceProperty -ResourceGroupName $st.ResourceGroupName -AccountName $st.StorageAccountName -ErrorAction Stop
     }
@@ -51,6 +52,7 @@ foreach ($st in $storageAccounts) {
     if ($fileProps -and $fileProps.ShareDeleteRetentionPolicy) {
         $softDeleteState = if ($fileProps.ShareDeleteRetentionPolicy.Enabled) { 'Enabled' } else { 'Disabled' }
     }
+    if ($Results.NotAssessed.Count -gt $naBefore) { $softDeleteState = 'Unknown' }
 
     if ($rawTls -in @('TLS1_0','TLS1_1')) { $riskCategory = 'TLS < 1.2' }
     if ($allowBlobPublic -eq $true) {

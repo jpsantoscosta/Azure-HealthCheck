@@ -90,6 +90,27 @@ Describe 'Checks that could not be assessed' {
         }
     }
 
+    Context 'Blob service read fails for one storage account' {
+        BeforeAll {
+            Register-AhcFictitiousTenant -ModuleName AzHealthCheck
+            Mock Get-AzStorageBlobServiceProperty {
+                if ($AccountName -eq 'stprodapp01') { throw 'AuthorizationFailed: no blob service read permission' }
+                [pscustomobject]@{ DeleteRetentionPolicy = [pscustomobject]@{ Enabled = $true } }
+            } -ModuleName AzHealthCheck
+            $script:R = InModuleScope AzHealthCheck { Invoke-AhcCollection -Settings @{} }
+        }
+        It 'reports soft delete as Unknown even though the file read succeeded' {
+            $row = @($script:R.Rows.Storage | Where-Object StorageAccountName -eq 'stprodapp01')
+            $row.Count | Should -Be 1
+            $row[0].SoftDeleteEnabled | Should -Be 'Unknown'
+        }
+        It 'records STG-004 with the account name as scope' {
+            $na = @($script:R.NotAssessed | Where-Object Scope -eq 'stprodapp01')
+            $na.Count | Should -Be 1
+            $na[0].CheckIds | Should -Be @('STG-004')
+        }
+    }
+
     Context 'Metric read fails for one VM' {
         BeforeAll {
             Register-AhcFictitiousTenant -ModuleName AzHealthCheck
