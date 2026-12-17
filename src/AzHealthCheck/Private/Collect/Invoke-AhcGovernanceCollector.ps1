@@ -55,8 +55,9 @@ foreach ($rg in $rgList) {
         elseif ($_.PSObject.Properties.Name -contains 'Level' -and $_.Level) { [string]$_.Level }
     } | Select-Object -Unique)
 
-    $lockCount = $lockLevels.Count
-    if ($lockCount -eq 0) { $lockLevels = 'None' }
+    # Every covering lock counts, including one whose level cannot be read.
+    $lockCount = $locksForRg.Count
+    if ($lockLevels.Count -eq 0) { $lockLevels = 'None' }
 
     # A failed lock read says nothing about locks, so no RG is listed as unlocked.
     $inScope = $prodList -contains $rg

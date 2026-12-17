@@ -8,7 +8,7 @@ Describe 'Resource lock reading' {
 
         # Lock objects in the real Az shape only: the level is under Properties, with no top-level Level.
         function script:New-TestLock {
-            param([string]$Id, [string]$Level = 'CanNotDelete')
+            param([string]$Id, [object]$Level = 'CanNotDelete')
             [pscustomobject]@{
                 Name       = 'test-lock'
                 LockId     = $Id
@@ -89,6 +89,20 @@ Describe 'Resource lock reading' {
         }
         It 'lists no group, since the subscription lock covers all of them' {
             @(Get-GovA $script:R).Count | Should -Be 0
+        }
+    }
+
+    Context 'Lock on rg-prod-app whose level cannot be read' {
+        BeforeAll {
+            Register-AhcFictitiousTenant -ModuleName AzHealthCheck
+            $global:AhcTestLocks = @(New-TestLock "/subscriptions/$script:SubA/resourceGroups/rg-prod-app/providers/Microsoft.Authorization/locks/rg-lock" $null)
+            Mock Get-AzResourceLock { $global:AhcTestLocks } -ModuleName AzHealthCheck
+            $script:R = InModuleScope AzHealthCheck { Invoke-AhcCollection -Settings @{} }
+            $script:Gov = Get-GovA $script:R
+        }
+        It 'still counts the lock and does not list rg-prod-app' {
+            $script:Gov.ResourceGroup | Should -Not -Contain 'rg-prod-app'
+            @($script:Gov).Count | Should -Be 2
         }
     }
 

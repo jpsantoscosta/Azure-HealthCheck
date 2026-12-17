@@ -441,17 +441,17 @@ foreach ($sub in $subscriptions) {
     try { $allLocks = Get-AzResourceLock -ErrorAction SilentlyContinue } catch { }
 
     foreach ($rg in $rgList) {
-        # A lock with no ResourceGroupName protects every RG only when its scope is the subscription itself.
-        # A lock on a subscription-level resource also has no ResourceGroupName, but its ID is not a subscription scope lock ID.
-        $locksForRg = $allLocks | Where-Object {
-            if ($_.ResourceGroupName) { $_.ResourceGroupName -eq $rg.ResourceGroupName }
-            else {
-                $lockScopeId = $null
-                if ($_.PSObject.Properties.Name -contains 'LockId' -and $_.LockId) { $lockScopeId = [string]$_.LockId }
-                elseif ($_.PSObject.Properties.Name -contains 'ResourceId' -and $_.ResourceId) { $lockScopeId = [string]$_.ResourceId }
-                [bool]($lockScopeId -and ($lockScopeId -match '^/subscriptions/[^/]+/providers/Microsoft\.Authorization/locks/'))
-            }
-        }
+        # A lock covers the RG when it sits on the RG itself or at subscription scope, read from the lock ID.
+        # A lock on a single resource inside the RG does not count, although it carries the RG's name.
+        $rgLockPattern = '^/subscriptions/[^/]+/resourceGroups/' + [regex]::Escape($rg.ResourceGroupName) + '/providers/Microsoft\.Authorization/locks/'
+        $locksForRg = @($allLocks | Where-Object {
+            $lockScopeId = $null
+            if ($_.PSObject.Properties.Name -contains 'LockId' -and $_.LockId) { $lockScopeId = [string]$_.LockId }
+            elseif ($_.PSObject.Properties.Name -contains 'ResourceId' -and $_.ResourceId) { $lockScopeId = [string]$_.ResourceId }
+            [bool]($lockScopeId -and (
+                ($lockScopeId -match '^/subscriptions/[^/]+/providers/Microsoft\.Authorization/locks/') -or
+                ($lockScopeId -match $rgLockPattern)))
+        })
 
         # Az.Resources returns the level under Properties.level
         $lockLevels = $locksForRg |
@@ -460,7 +460,8 @@ foreach ($sub in $subscriptions) {
             Where-Object { $_ } |
             Select-Object -Unique
 
-        $lockCount = ($lockLevels | Measure-Object).Count
+        # Every covering lock counts, including one whose level cannot be read.
+        $lockCount = $locksForRg.Count
         if (-not $lockLevels) { $lockLevels = 'None' }
 
         if ($lockCount -eq 0) {
