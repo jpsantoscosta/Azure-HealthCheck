@@ -168,8 +168,8 @@ function New-AhcFixtureData {
             }
         )
         Defender = @(
-            [pscustomobject]@{ Name = 'VirtualMachines'; PricingTier = 'Standard' }
-            [pscustomobject]@{ Name = 'StorageAccounts'; PricingTier = 'Free' }
+            [pscustomobject]@{ Name = 'VirtualMachines'; PricingTier = 'Standard'; Id = "/subscriptions/$a/providers/Microsoft.Security/pricings/VirtualMachines" }
+            [pscustomobject]@{ Name = 'StorageAccounts'; PricingTier = 'Free'; Id = "/subscriptions/$a/providers/Microsoft.Security/pricings/StorageAccounts" }
         )
         WebApps = @(
             [pscustomobject]@{
@@ -215,7 +215,7 @@ function New-AhcFixtureData {
         Resources         = @{}
         PolicyAssignments = @()
         Defender          = @(
-            [pscustomobject]@{ Name = 'VirtualMachines'; PricingTier = 'Free' }
+            [pscustomobject]@{ Name = 'VirtualMachines'; PricingTier = 'Free'; Id = "/subscriptions/$b/providers/Microsoft.Security/pricings/VirtualMachines" }
         )
         WebApps           = @()
         RoleAssignments   = @()
@@ -305,15 +305,15 @@ function Register-AhcFictitiousTenant {
         if ($global:AhcFixtureData.Variants -contains 'SecretsDenied' -and $VaultName -eq 'kv-prod-app') {
             throw 'Forbidden: the user, group or application does not have secrets list permission on key vault kv-prod-app'
         }
-        $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].KvSecrets[$VaultName]
+        foreach ($o in @($global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].KvSecrets[$VaultName])) { if ($null -ne $o) { $o } }
     } @m
-    Mock Get-AzKeyVaultCertificate { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].KvCerts[$VaultName] } @m
-    Mock Get-AzKeyVaultKey { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].KvKeys[$VaultName] } @m
+    Mock Get-AzKeyVaultCertificate { foreach ($o in @($global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].KvCerts[$VaultName])) { if ($null -ne $o) { $o } } } @m
+    Mock Get-AzKeyVaultKey { foreach ($o in @($global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].KvKeys[$VaultName])) { if ($null -ne $o) { $o } } } @m
     Mock Get-AzVirtualNetwork { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].VNets } @m
     Mock Get-AzNetworkInterface { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].Nics } @m
     Mock Get-AzNetworkSecurityGroup { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].Nsgs } @m
     Mock Get-AzDiagnosticSetting { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].DiagSettings } @m
-    Mock Get-AzResource { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].Resources[$ResourceType] } @m
+    Mock Get-AzResource { foreach ($o in @($global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].Resources[$ResourceType])) { if ($null -ne $o) { $o } } } @m
     Mock Get-AzPolicyAssignment { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].PolicyAssignments } @m
     Mock Get-AzSecurityPricing { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].Defender } @m
     Mock Get-AzWebApp {

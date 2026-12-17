@@ -436,7 +436,7 @@ body {
 <div class='chart-card chart-card-full'><canvas id='topSubsChart'></canvas></div>
 <div class='table-scroll'><table><thead><tr><th>Subscription</th><th>Score</th><th>Approx. issues</th></tr></thead><tbody>
 <tr><td>Contoso Production</td><td>70</td><td>21</td></tr>
-<tr><td>Contoso Development</td><td>85</td><td>4</td></tr>
+<tr><td>Contoso Development</td><td>87</td><td>3</td></tr>
 </tbody></table></div></div>
 <div class='subscription-filters'>
 <div class='subscription-filters-controls'><strong>Subscriptions:</strong> <button type='button' id='btn-select-all'>Select all</button><button type='button' id='btn-clear-all'>Clear all</button></div>
@@ -448,7 +448,7 @@ body {
 <div class='sub-header'><strong>Subscription:</strong> Contoso Development</div>
 <div class='sub-meta'>bbbbbbbb-0000-0000-0000-000000000002</div>
 <div class='sub-metrics'>
-<div class='sub-card'><div class='sub-card-title'>Score</div><div class='sub-card-value'>85</div></div>
+<div class='sub-card'><div class='sub-card-title'>Score</div><div class='sub-card-value'>87</div></div>
 <div class='sub-card'><div class='sub-card-title'>RGs without locks</div><div class='sub-card-value'>1</div></div>
 <div class='sub-card'><div class='sub-card-title'>VMs without backup</div><div class='sub-card-value'>0</div></div>
 <div class='sub-card'><div class='sub-card-title'>Unattached disks</div><div class='sub-card-value'>0</div></div>
@@ -553,42 +553,9 @@ body {
 </tbody></table></div></div>
 
 <div class='table-wrap'>
-<div class='table-header'><div class='table-title'>SQL - instances inventory (Azure SQL / MI / SQL on VM)</div><button type='button' class='export-btn' data-table-id='sql-bbbbbbbb-0000-0000-0000-000000000002'>Export CSV</button></div>
-<div class='table-scroll'><table id='sql-bbbbbbbb-0000-0000-0000-000000000002'>
-<thead><tr>
-<th>SubscriptionId</th>
-<th>SubscriptionName</th>
-<th>ResourceGroup</th>
-<th>ResourceType</th>
-<th>Name</th>
-<th>Location</th>
-</tr></thead>
-<tbody>
-<tr>
-<td>bbbbbbbb-0000-0000-0000-000000000002</td>
-<td>Contoso Development</td>
-<td></td>
-<td>Microsoft.Sql/servers</td>
-<td></td>
-<td></td>
-</tr>
-<tr>
-<td>bbbbbbbb-0000-0000-0000-000000000002</td>
-<td>Contoso Development</td>
-<td></td>
-<td>Microsoft.Sql/managedInstances</td>
-<td></td>
-<td></td>
-</tr>
-<tr>
-<td>bbbbbbbb-0000-0000-0000-000000000002</td>
-<td>Contoso Development</td>
-<td></td>
-<td>Microsoft.SqlVirtualMachine/sqlVirtualMachines</td>
-<td></td>
-<td></td>
-</tr>
-</tbody></table></div></div>
+<div class='table-title'>SQL - instances inventory (Azure SQL / MI / SQL on VM)</div>
+<div class='empty'>&#10003; No rows to display for this section.</div>
+</div>
 
 <div class='table-wrap'>
 <div class='table-title'>Azure Policy - assignments (subscription scope)</div>
@@ -631,28 +598,9 @@ body {
 </div>
 <div class='empty' style='margin-top:4px;'>Note: App Services listed here have PublicNetworkAccess not explicitly set to &#39;Disabled&#39;. This means they may be reachable from the public internet. Consider enabling access restrictions or VNet integration.</div>
 <div class='table-wrap'>
-<div class='table-header'><div class='table-title'>Security - SQL servers/Managed Instances with public network access enabled</div><button type='button' class='export-btn' data-table-id='pubsql-bbbbbbbb-0000-0000-0000-000000000002'>Export CSV</button></div>
-<div class='table-scroll'><table id='pubsql-bbbbbbbb-0000-0000-0000-000000000002'>
-<thead><tr>
-<th>SubscriptionId</th>
-<th>SubscriptionName</th>
-<th>ResourceGroup</th>
-<th>ResourceType</th>
-<th>Name</th>
-<th>Location</th>
-<th>PublicNetworkAccess</th>
-</tr></thead>
-<tbody>
-<tr>
-<td>bbbbbbbb-0000-0000-0000-000000000002</td>
-<td>Contoso Development</td>
-<td></td>
-<td>Microsoft.Sql/servers</td>
-<td></td>
-<td></td>
-<td>Enabled (default)</td>
-</tr>
-</tbody></table></div></div>
+<div class='table-title'>Security - SQL servers/Managed Instances with public network access enabled</div>
+<div class='empty'>&#10003; No rows to display for this section.</div>
+</div>
 <div class='empty' style='margin-top:4px;'>Note: SQL logical servers where publicNetworkAccess is not Disabled, and Managed Instances where publicDataEndpointEnabled is true, are listed here.</div>
 <div class='table-wrap'>
 <div class='table-title'>Security - Storage Accounts with no network firewall (DefaultAction: Allow)</div>
@@ -1049,22 +997,6 @@ body {
 <td>sql-prod-01</td>
 <td>uksouth</td>
 </tr>
-<tr>
-<td>aaaaaaaa-0000-0000-0000-000000000001</td>
-<td>Contoso Production</td>
-<td></td>
-<td>Microsoft.Sql/managedInstances</td>
-<td></td>
-<td></td>
-</tr>
-<tr>
-<td>aaaaaaaa-0000-0000-0000-000000000001</td>
-<td>Contoso Production</td>
-<td></td>
-<td>Microsoft.SqlVirtualMachine/sqlVirtualMachines</td>
-<td></td>
-<td></td>
-</tr>
 </tbody></table></div></div>
 
 <div class='table-wrap'>
@@ -1409,9 +1341,9 @@ document.addEventListener("DOMContentLoaded", function () {
 document.addEventListener('DOMContentLoaded', function () {
   if (typeof Chart === 'undefined') { return; }
 
-  var donutData = [{"Category":"Governance","Count":3},{"Category":"Backup","Count":1},{"Category":"Compute","Count":2},{"Category":"Storage","Count":1},{"Category":"Network","Count":3},{"Category":"KeyVault","Count":2},{"Category":"ActivityLog","Count":1},{"Category":"Defender","Count":2},{"Category":"StoppedVMs","Count":1},{"Category":"Tagging","Count":2},{"Category":"PublicAccess","Count":4},{"Category":"PrivIdentity","Count":1}];
-  var heatMapData = [{"Subscription":"Contoso Development","Governance":1,"Backup":0,"Compute":0,"Storage":0,"Network":0,"KeyVault":0,"ActivityLog":1,"SQL":3,"Policy":0,"Defender":1,"StoppedVMs":0,"Tagging":0,"PublicAccess":1,"PrivIdentity":0},{"Subscription":"Contoso Production","Governance":2,"Backup":1,"Compute":3,"Storage":1,"Network":3,"KeyVault":2,"ActivityLog":0,"SQL":3,"Policy":1,"Defender":1,"StoppedVMs":1,"Tagging":2,"PublicAccess":2,"PrivIdentity":1}];
-  var topSubsData = [{"Name":"Contoso Production","Issues":21},{"Name":"Contoso Development","Issues":4}];
+  var donutData = [{"Category":"Governance","Count":3},{"Category":"Backup","Count":1},{"Category":"Compute","Count":2},{"Category":"Storage","Count":1},{"Category":"Network","Count":3},{"Category":"KeyVault","Count":2},{"Category":"ActivityLog","Count":1},{"Category":"Defender","Count":2},{"Category":"StoppedVMs","Count":1},{"Category":"Tagging","Count":2},{"Category":"PublicAccess","Count":3},{"Category":"PrivIdentity","Count":1}];
+  var heatMapData = [{"Subscription":"Contoso Development","Governance":1,"Backup":0,"Compute":0,"Storage":0,"Network":0,"KeyVault":0,"ActivityLog":1,"SQL":0,"Policy":0,"Defender":1,"StoppedVMs":0,"Tagging":0,"PublicAccess":0,"PrivIdentity":0},{"Subscription":"Contoso Production","Governance":2,"Backup":1,"Compute":3,"Storage":1,"Network":3,"KeyVault":2,"ActivityLog":0,"SQL":1,"Policy":1,"Defender":1,"StoppedVMs":1,"Tagging":2,"PublicAccess":2,"PrivIdentity":1}];
+  var topSubsData = [{"Name":"Contoso Production","Issues":21},{"Name":"Contoso Development","Issues":3}];
 
   if (!Array.isArray(donutData)) { donutData = []; }
   if (!Array.isArray(heatMapData)) { heatMapData = []; }
