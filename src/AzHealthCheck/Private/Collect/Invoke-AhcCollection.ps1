@@ -68,6 +68,9 @@ foreach ($sub in $subscriptions) {
 
     Set-AzContext -SubscriptionId $sid -ErrorAction Stop | Out-Null
 
+    # GOV-001 evaluates every subscription walked.
+    Add-AhcEvaluated -Results $results -CheckId 'GOV-001' -Count 1
+
     Invoke-AhcGovernanceCollector -Results $results -Subscription $sub -Settings $results.Context.Settings
     Invoke-AhcComputeCollector    -Results $results -Subscription $sub -Settings $results.Context.Settings
     Invoke-AhcStorageCollector    -Results $results -Subscription $sub -Settings $results.Context.Settings

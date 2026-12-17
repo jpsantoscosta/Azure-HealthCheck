@@ -112,7 +112,8 @@ function New-TableHtml {
     }
 
     $first = $rows[0]
-    $props = $first.PSObject.Properties.Name
+    # ResourceId feeds the evidence JSON only; the HTML tables never show it.
+    $props = @($first.PSObject.Properties.Name | Where-Object { $_ -ne 'ResourceId' })
     if (-not $props -or $props.Count -eq 0) {
         [void]$sb.AppendLine("<div class='empty'>&#10003; No rows to display for this section.</div>")
         [void]$sb.AppendLine("</div>")

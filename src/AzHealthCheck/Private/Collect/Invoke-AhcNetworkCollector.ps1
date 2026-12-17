@@ -18,6 +18,7 @@ $vNets = @(Invoke-AhcRead -Results $Results -CheckIds @('NET-001') -Subscription
 })
 foreach ($vnet in $vNets) {
     foreach ($subnet in $vnet.Subnets) {
+        Add-AhcEvaluated -Results $Results -CheckId 'NET-001' -Count 1
         if (-not $subnet.NetworkSecurityGroup) {
             $Results.Rows.NsgSubnetsMissing.Add([pscustomobject]@{
                 SubscriptionId   = $sid
@@ -25,6 +26,7 @@ foreach ($vnet in $vNets) {
                 ResourceGroup    = $vnet.ResourceGroupName
                 VNetName         = $vnet.Name
                 SubnetName       = $subnet.Name
+                ResourceId       = $subnet.Id
             })
         }
     }
@@ -33,6 +35,7 @@ foreach ($vnet in $vNets) {
 $nics = @(Invoke-AhcRead -Results $Results -CheckIds @('NET-002') -SubscriptionId $sid -Scope 'networkInterfaces' -ScriptBlock {
     Get-AzNetworkInterface -ErrorAction Stop
 })
+if ($nics.Count -gt 0) { Add-AhcEvaluated -Results $Results -CheckId 'NET-002' -Count $nics.Count }
 foreach ($nic in $nics) {
     if (-not $nic.NetworkSecurityGroup) {
         $Results.Rows.NsgNicsMissing.Add([pscustomobject]@{
@@ -41,6 +44,7 @@ foreach ($nic in $nics) {
             ResourceGroup    = $nic.ResourceGroupName
             NicName          = $nic.Name
             Location         = $nic.Location
+            ResourceId       = $nic.Id
         })
     }
 }
@@ -48,6 +52,7 @@ foreach ($nic in $nics) {
 $nsgs = @(Invoke-AhcRead -Results $Results -CheckIds @('NET-003') -SubscriptionId $sid -Scope 'networkSecurityGroups' -ScriptBlock {
     Get-AzNetworkSecurityGroup -ErrorAction Stop
 })
+if ($nsgs.Count -gt 0) { Add-AhcEvaluated -Results $Results -CheckId 'NET-003' -Count $nsgs.Count }
 foreach ($nsg in $nsgs) {
     foreach ($rule in $nsg.SecurityRules) {
         if ($rule.Direction -ne 'Inbound' -or $rule.Access -ne 'Allow') { continue }
@@ -91,6 +96,7 @@ foreach ($nsg in $nsgs) {
                 Source           = ($srcPrefixes -join ',')
                 DestinationPorts = ($destPorts -join ',')
                 Priority         = $rule.Priority
+                ResourceId       = $nsg.Id
             })
         }
     }

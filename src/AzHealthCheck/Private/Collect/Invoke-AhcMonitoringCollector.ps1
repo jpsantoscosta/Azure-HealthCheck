@@ -43,6 +43,10 @@ if (-not $diagReadFailed) {
         DiagnosticConfigured   = $diagConfigured
         Destinations           = ($diagDestinations -join ', ')
         IsRisk                 = (-not $diagConfigured)
+        ResourceId             = $subResourceId
     })
 }
+
+# SEC-007 evaluates the subscription only when the read worked.
+if (-not $diagReadFailed) { Add-AhcEvaluated -Results $Results -CheckId 'SEC-007' -Count 1 }
 }

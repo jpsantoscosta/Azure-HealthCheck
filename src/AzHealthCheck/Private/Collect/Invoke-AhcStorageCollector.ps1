@@ -18,6 +18,13 @@ $storageAccounts = @(Invoke-AhcRead -Results $Results -CheckIds @('STG-001', 'ST
 })
 $storageTotalSub = $storageAccounts.Count
 
+# STG-001, 002, 003 and 005 evaluate every account read. STG-004 counts accounts whose soft delete state is known.
+if ($storageTotalSub -gt 0) {
+    foreach ($ahcStgCheck in @('STG-001', 'STG-002', 'STG-003', 'STG-005')) {
+        Add-AhcEvaluated -Results $Results -CheckId $ahcStgCheck -Count $storageTotalSub
+    }
+}
+
 foreach ($st in $storageAccounts) {
 
     $rawTls = $st.MinimumTlsVersion
@@ -60,6 +67,7 @@ foreach ($st in $storageAccounts) {
         $softDeleteState = if ($fileProps.ShareDeleteRetentionPolicy.Enabled) { 'Enabled' } else { 'Disabled' }
     }
     if ($Results.NotAssessed.Count -gt $naBefore) { $softDeleteState = 'Unknown' }
+    if ($softDeleteState -ne 'Unknown') { Add-AhcEvaluated -Results $Results -CheckId 'STG-004' -Count 1 }
 
     if ($rawTls -in @('TLS1_0','TLS1_1')) { $riskCategory = 'TLS < 1.2' }
     if ($allowBlobPublic -eq $true) {
@@ -83,6 +91,7 @@ foreach ($st in $storageAccounts) {
         PublicNetworkAccess   = $publicNetwork
         RiskCategory          = $riskCategory
         RawTls                = $rawTls
+        ResourceId            = $st.Id
     })
 }
 

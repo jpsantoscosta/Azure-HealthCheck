@@ -33,6 +33,7 @@ foreach ($t in $sqlTypes) {
             ResourceType     = $t
             Name             = $r.Name
             Location         = $r.Location
+            ResourceId       = $r.ResourceId
         })
     }
 }
@@ -73,6 +74,10 @@ foreach ($pa in @($policyAssignments)) {
         $defId = $pa.Properties.PolicyDefinitionId
     }
 
+    $paResourceId = $null
+    if ($pa.PSObject.Properties.Name -contains 'ResourceId' -and $pa.ResourceId) { $paResourceId = [string]$pa.ResourceId }
+    elseif ($pa.PSObject.Properties.Name -contains 'Id' -and $pa.Id) { $paResourceId = [string]$pa.Id }
+
     $Results.Rows.PolicyAssignment.Add([pscustomobject]@{
         SubscriptionId      = $sid
         SubscriptionName    = $sname
@@ -80,6 +85,7 @@ foreach ($pa in @($policyAssignments)) {
         DisplayName         = $displayName
         Scope               = $scope
         PolicyDefinitionId  = $defId
+        ResourceId          = $paResourceId
     })
 }
 }

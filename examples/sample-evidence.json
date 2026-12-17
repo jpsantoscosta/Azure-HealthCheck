@@ -1,0 +1,689 @@
+{
+  "schemaVersion": "1.0",
+  "tool": {
+    "name": "AzHealthCheck",
+    "version": "2.0.0"
+  },
+  "catalog": {
+    "version": "1.0.0"
+  },
+  "run": {
+    "startedUtc": "2026-12-17T09:00:00Z",
+    "tenantId": "11111111-1111-1111-1111-111111111111",
+    "executedBy": "consultant@contoso.example",
+    "subscriptions": [
+      {
+        "id": "bbbbbbbb-0000-0000-0000-000000000002",
+        "name": "Contoso Development",
+        "state": "Enabled"
+      },
+      {
+        "id": "aaaaaaaa-0000-0000-0000-000000000001",
+        "name": "Contoso Production",
+        "state": "Enabled"
+      }
+    ],
+    "parameters": {
+      "requiredTags": [],
+      "cpuHighThresholdPercent": 80,
+      "cpuTopNPerSubscription": 20
+    },
+    "criteria": null,
+    "pseudonymised": false
+  },
+  "checks": [
+    {
+      "id": "GOV-001",
+      "status": "Info",
+      "counts": {
+        "evaluated": 2,
+        "rows": 2,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "bbbbbbbb-0000-0000-0000-000000000002",
+          "resourceId": "/subscriptions/bbbbbbbb-0000-0000-0000-000000000002",
+          "values": {
+            "SubscriptionId": "bbbbbbbb-0000-0000-0000-000000000002",
+            "SubscriptionName": "Contoso Development",
+            "State": "Enabled"
+          }
+        },
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001",
+          "values": {
+            "SubscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+            "SubscriptionName": "Contoso Production",
+            "State": "Enabled"
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "GOV-002",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 4,
+        "rows": 3,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "bbbbbbbb-0000-0000-0000-000000000002",
+          "resourceId": "/subscriptions/bbbbbbbb-0000-0000-0000-000000000002/resourceGroups/rg-dev-sandbox",
+          "values": {
+            "SubscriptionName": "Contoso Development",
+            "ResourceGroup": "rg-dev-sandbox",
+            "Location": "uksouth",
+            "LockLevels": "None"
+          }
+        },
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-data",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-data",
+            "Location": "uksouth",
+            "LockLevels": "None"
+          }
+        },
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-shared",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-shared",
+            "Location": "uksouth",
+            "LockLevels": "None"
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "GOV-003",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 6,
+        "rows": 2,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-shared",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceType": "ResourceGroup",
+            "ResourceGroup": "rg-shared",
+            "ResourceName": "rg-shared",
+            "MissingTags": "(no tags)"
+          }
+        },
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-data/providers/Microsoft.Compute/virtualMachines/vm-legacy01",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceType": "VirtualMachine",
+            "ResourceGroup": "rg-prod-data",
+            "ResourceName": "vm-legacy01",
+            "MissingTags": "(no tags)"
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "GOV-004",
+      "status": "Info",
+      "counts": {
+        "evaluated": null,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/providers/Microsoft.Authorization/policyAssignments/allowed-locations",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "DisplayName": "Allowed locations",
+            "Scope": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001",
+            "PolicyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/e56962a6-4747-49cd-b67b-bf8b01975c4c"
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "CMP-001",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 3,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-data/providers/Microsoft.Compute/disks/disk-orphan01",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-data",
+            "DiskName": "disk-orphan01",
+            "Location": "uksouth",
+            "SkuName": "Standard_LRS",
+            "DiskSizeGB": 128
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "CMP-002",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 2,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-data/providers/Microsoft.Network/publicIPAddresses/pip-orphan01",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-data",
+            "PublicIpName": "pip-orphan01",
+            "Location": "uksouth",
+            "SkuName": "Standard",
+            "IpAddress": "20.0.0.10"
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "CMP-003",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 2,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-data/providers/Microsoft.Compute/virtualMachines/vm-legacy01",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-data",
+            "VMName": "vm-legacy01",
+            "Location": "uksouth",
+            "PowerState": "VM stopped"
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "CMP-004",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 2,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-data/providers/Microsoft.Compute/virtualMachines/vm-legacy01",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-data",
+            "VMName": "vm-legacy01",
+            "OsDiskType": "Standard_LRS",
+            "DataDiskTypes": "Unmanaged"
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "CMP-005",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 2,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-app/providers/Microsoft.Compute/virtualMachines/vm-app01",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-app",
+            "VMName": "vm-app01",
+            "CpuAvg7d": 90,
+            "CpuP95_7d": 90,
+            "Threshold": 80
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "CMP-006",
+      "status": "Info",
+      "counts": {
+        "evaluated": null,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-data/providers/Microsoft.Sql/servers/sql-prod-01",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-data",
+            "ResourceType": "Microsoft.Sql/servers",
+            "Name": "sql-prod-01",
+            "Location": "uksouth"
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "STG-001",
+      "status": "Info",
+      "counts": {
+        "evaluated": 2,
+        "rows": 2,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-app/providers/Microsoft.Storage/storageAccounts/stprodapp01",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-app",
+            "StorageAccountName": "stprodapp01",
+            "Kind": "StorageV2",
+            "Replication": "Standard_GRS",
+            "SoftDeleteEnabled": "Enabled",
+            "MinimumTlsVersion": "1.2"
+          }
+        },
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-data/providers/Microsoft.Storage/storageAccounts/stlegacy01",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-data",
+            "StorageAccountName": "stlegacy01",
+            "Kind": "Storage",
+            "Replication": "Standard_LRS",
+            "SoftDeleteEnabled": "Disabled",
+            "MinimumTlsVersion": "1.0"
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "STG-002",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 2,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-data/providers/Microsoft.Storage/storageAccounts/stlegacy01",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-data",
+            "StorageAccountName": "stlegacy01",
+            "MinimumTlsVersion": "1.0"
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "STG-003",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 2,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-data/providers/Microsoft.Storage/storageAccounts/stlegacy01",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-data",
+            "StorageAccountName": "stlegacy01",
+            "AllowBlobPublicAccess": true
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "STG-004",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 2,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-data/providers/Microsoft.Storage/storageAccounts/stlegacy01",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-data",
+            "StorageAccountName": "stlegacy01",
+            "SoftDeleteEnabled": "Disabled"
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "STG-005",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 2,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-data/providers/Microsoft.Storage/storageAccounts/stlegacy01",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-data",
+            "StorageAccountName": "stlegacy01",
+            "PublicNetworkAccess": "Allow"
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "NET-001",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 2,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-app/providers/Microsoft.Network/virtualNetworks/vnet-prod/subnets/snet-legacy",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-app",
+            "VNetName": "vnet-prod",
+            "SubnetName": "snet-legacy"
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "NET-002",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 2,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-data/providers/Microsoft.Network/networkInterfaces/nic-legacy01",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-data",
+            "NicName": "nic-legacy01",
+            "Location": "uksouth"
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "NET-003",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 1,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-app/providers/Microsoft.Network/networkSecurityGroups/nsg-app",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-app",
+            "NsgName": "nsg-app",
+            "RuleName": "AllowRdpInternet",
+            "Source": "*",
+            "DestinationPorts": "3389",
+            "Priority": 100
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "BCR-001",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 2,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-data/providers/Microsoft.Compute/virtualMachines/vm-legacy01",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-data",
+            "VMName": "vm-legacy01",
+            "Location": "uksouth"
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "SEC-001",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 2,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-data/providers/Microsoft.KeyVault/vaults/kv-legacy",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-data",
+            "VaultName": "kv-legacy",
+            "SoftDelete": true,
+            "PurgeProtection": false
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "SEC-002",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 2,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-app/providers/Microsoft.KeyVault/vaults/kv-prod-app",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "VaultName": "kv-prod-app",
+            "ObjectType": "Secret",
+            "Name": "sql-conn",
+            "ExpiresOn": "2027-01-16T00:00:00Z",
+            "DaysToExpiry": 30
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "SEC-003",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 3,
+        "rows": 2,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "bbbbbbbb-0000-0000-0000-000000000002",
+          "resourceId": "/subscriptions/bbbbbbbb-0000-0000-0000-000000000002/providers/Microsoft.Security/pricings/VirtualMachines",
+          "values": {
+            "SubscriptionName": "Contoso Development",
+            "PlanName": "VirtualMachines",
+            "Tier": "Free"
+          }
+        },
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/providers/Microsoft.Security/pricings/StorageAccounts",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "PlanName": "StorageAccounts",
+            "Tier": "Free"
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "SEC-004",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 1,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-app/providers/Microsoft.Web/sites/app-prod-web",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-app",
+            "AppServiceName": "app-prod-web",
+            "Kind": "app",
+            "PublicNetworkAccess": "Enabled (default)"
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "SEC-005",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 1,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-data/providers/Microsoft.Sql/servers/sql-prod-01",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-data",
+            "ResourceType": "Microsoft.Sql/servers",
+            "Name": "sql-prod-01",
+            "PublicNetworkAccess": "Enabled"
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "SEC-006",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 3,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/providers/Microsoft.Authorization/roleAssignments/10000000-0000-0000-0000-000000000001",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "PrincipalName": "Alice Admin",
+            "PrincipalType": "User",
+            "Role": "Owner",
+            "Scope": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001"
+          }
+        }
+      ],
+      "notAssessed": []
+    },
+    {
+      "id": "SEC-007",
+      "status": "Fail",
+      "counts": {
+        "evaluated": 2,
+        "rows": 1,
+        "notAssessed": 0
+      },
+      "rows": [
+        {
+          "subscriptionId": "bbbbbbbb-0000-0000-0000-000000000002",
+          "resourceId": "/subscriptions/bbbbbbbb-0000-0000-0000-000000000002",
+          "values": {
+            "SubscriptionName": "Contoso Development",
+            "DiagnosticConfigured": false,
+            "Destinations": ""
+          }
+        }
+      ],
+      "notAssessed": []
+    }
+  ]
+}

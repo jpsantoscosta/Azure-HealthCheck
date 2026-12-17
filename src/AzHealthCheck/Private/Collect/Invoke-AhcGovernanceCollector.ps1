@@ -14,9 +14,11 @@ $sid   = $Subscription.Id
 $sname = $Subscription.Name
 $RequiredTags = @($Settings.RequiredTags)
 
+$naBeforeRg = $Results.NotAssessed.Count
 $rgList   = @(Invoke-AhcRead -Results $Results -CheckIds @('GOV-002', 'GOV-003') -SubscriptionId $sid -Scope 'resourceGroups' -ScriptBlock {
     Get-AzResourceGroup -ErrorAction Stop
 })
+$rgReadFailed = $Results.NotAssessed.Count -gt $naBeforeRg
 $rgTotalSub   = $rgList.Count
 
 $naBefore = $Results.NotAssessed.Count
@@ -24,6 +26,11 @@ $allLocks = @(Invoke-AhcRead -Results $Results -CheckIds @('GOV-002') -Subscript
     Get-AzResourceLock -ErrorAction Stop
 })
 $lockReadFailed = $Results.NotAssessed.Count -gt $naBefore
+
+# GOV-002 evaluates the groups only when both the group read and the lock read worked.
+if (-not $rgReadFailed -and -not $lockReadFailed) { Add-AhcEvaluated -Results $Results -CheckId 'GOV-002' -Count $rgTotalSub }
+# GOV-003 evaluates the groups here and the VMs in the compute collector.
+if (-not $rgReadFailed) { Add-AhcEvaluated -Results $Results -CheckId 'GOV-003' -Count $rgTotalSub }
 
 foreach ($rg in $rgList) {
     # A lock covers the group when it sits on the group itself or at subscription scope.
@@ -57,6 +64,7 @@ foreach ($rg in $rgList) {
             Location         = $rg.Location
             LockLevels       = $lockLevels -join ', '
             LockCount        = $lockCount
+            ResourceId       = $rg.ResourceId
         })
     }
 
@@ -82,6 +90,7 @@ foreach ($rg in $rgList) {
             ResourceName     = $rg.ResourceGroupName
             Location         = $rg.Location
             MissingTags      = ($missingRgTags -join ', ')
+            ResourceId       = $rg.ResourceId
         })
     }
 }

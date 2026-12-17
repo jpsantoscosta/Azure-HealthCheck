@@ -18,6 +18,7 @@ $defenderPlans = @(Invoke-AhcRead -Results $Results -CheckIds @('SEC-003') -Subs
     Get-AzSecurityPricing -ErrorAction Stop -WarningAction SilentlyContinue
 })
 
+if ($defenderPlans.Count -gt 0) { Add-AhcEvaluated -Results $Results -CheckId 'SEC-003' -Count $defenderPlans.Count }
 foreach ($plan in @($defenderPlans)) {
     $tier = $null
     if ($plan.PSObject.Properties.Name -contains 'PricingTier') { $tier = $plan.PricingTier }
@@ -31,6 +32,7 @@ foreach ($plan in @($defenderPlans)) {
         PlanName         = $plan.Name
         Tier             = $tier
         IsRisk           = $isRisk
+        ResourceId       = $plan.Id
     })
 }
 
@@ -41,6 +43,7 @@ $webApps = @(Invoke-AhcRead -Results $Results -CheckIds @('SEC-004') -Subscripti
     Get-AzWebApp -ErrorAction Stop
 })
 
+if ($webApps.Count -gt 0) { Add-AhcEvaluated -Results $Results -CheckId 'SEC-004' -Count $webApps.Count }
 foreach ($app in @($webApps)) {
     $pna = $null
     try { $pna = $app.PublicNetworkAccess } catch { }
@@ -56,6 +59,7 @@ foreach ($app in @($webApps)) {
             Kind                 = $app.Kind
             PublicNetworkAccess  = if ($pna) { $pna } else { 'Enabled (default)' }
             IsRisk               = $true
+            ResourceId           = $app.Id
         })
     }
 }
@@ -73,6 +77,7 @@ foreach ($entry in $sqlPublicTypes) {
         Get-AzResource -ResourceType $entry.Type -ExpandProperties -ErrorAction Stop
     })
 
+    if ($sqlRes.Count -gt 0) { Add-AhcEvaluated -Results $Results -CheckId 'SEC-005' -Count $sqlRes.Count }
     foreach ($r in @($sqlRes)) {
         $propVal = $null
         try {
@@ -91,6 +96,7 @@ foreach ($entry in $sqlPublicTypes) {
                 Location            = $r.Location
                 PublicNetworkAccess = if ($null -ne $propVal) { [string]$propVal } else { 'Enabled (default)' }
                 IsRisk              = $true
+                ResourceId          = $r.ResourceId
             })
         }
     }
@@ -103,6 +109,7 @@ $roleAssignments = @(Invoke-AhcRead -Results $Results -CheckIds @('SEC-006') -Su
     Get-AzRoleAssignment -Scope $subResourceId -ErrorAction Stop -WarningAction SilentlyContinue
 })
 
+if ($roleAssignments.Count -gt 0) { Add-AhcEvaluated -Results $Results -CheckId 'SEC-006' -Count $roleAssignments.Count }
 foreach ($ra in @($roleAssignments)) {
     $roleDefName = $null
     $objectType  = $null
@@ -119,6 +126,9 @@ foreach ($ra in @($roleAssignments)) {
     if ($roleDefName -notin @('Owner', 'Contributor')) { continue }
     if ($objectType -notin @('User', 'Group'))          { continue }
 
+    $raResourceId = $null
+    try { $raResourceId = $ra.RoleAssignmentId } catch { }
+
     $Results.Rows.PrivIdentity.Add([pscustomobject]@{
         SubscriptionId   = $sid
         SubscriptionName = $sname
@@ -128,6 +138,7 @@ foreach ($ra in @($roleAssignments)) {
         Role             = $roleDefName
         Scope            = $scopeVal
         IsRisk           = $true
+        ResourceId       = $raResourceId
     })
 }
 }

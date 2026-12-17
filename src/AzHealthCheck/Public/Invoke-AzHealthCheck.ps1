@@ -21,8 +21,12 @@ function Invoke-AzHealthCheck {
     tags at all are reported.
 
 .PARAMETER OutputPath
-    Folder the HTML report is written to; created if missing. Default: C:\TEMP\Health Check script
+    Folder the report files are written to; created if missing. Default: C:\TEMP\Health Check script
     on Windows, otherwise AzHealthCheck under the home folder.
+
+.PARAMETER OutputFormat
+    Which files to write: Html (the dashboard), Json (the evidence file, named like the report with
+    .evidence.json), or both. Default: both.
 
 .EXAMPLE
     Invoke-AzHealthCheck -RequiredTags 'Environment','Owner' -CpuHighThresholdPercent 90
@@ -33,6 +37,7 @@ param(
     [int]$CpuHighThresholdPercent = 80,
     [int]$CpuTopNPerSubscription  = 20,
     [string[]]$RequiredTags = @(),
+    [ValidateSet('Html', 'Json')][string[]]$OutputFormat = @('Html', 'Json'),
     [string]$OutputPath = $(if ($env:OS -eq 'Windows_NT') { 'C:\TEMP\Health Check script' } else { Join-Path $HOME 'AzHealthCheck' })
 )
 
@@ -44,10 +49,8 @@ $results = Invoke-AhcCollection -Settings @{
 }
 $tenantId = $results.Context.TenantId
 
-$html = ConvertTo-AhcHtml -Results $results
-
 #=============================
-# Write file
+# Write files
 #=============================
 $basePath = $OutputPath
 if (-not (Test-Path $basePath)) {
@@ -55,16 +58,32 @@ if (-not (Test-Path $basePath)) {
 }
 
 $multiSuffix = "MULTI"
-$fileName = "Azure-HealthCheck_{0}_{1}_{2}.html" -f $tenantId, $multiSuffix, (Get-Date -Format "yyyyMMdd-HHmmss")
-$fullPath = Join-Path $basePath $fileName
+$baseName = "Azure-HealthCheck_{0}_{1}_{2}" -f $tenantId, $multiSuffix, (Get-Date -Format "yyyyMMdd-HHmmss")
 
-$html | Out-File -FilePath $fullPath -Encoding UTF8
+$htmlPath     = $null
+$evidencePath = $null
 
-Write-Info "Report written to: $fullPath"
+if ($OutputFormat -contains 'Html') {
+    $html = ConvertTo-AhcHtml -Results $results
 
-if ($OpenAfterExport) {
-    Start-Process $fullPath
+    $htmlPath = Join-Path $basePath ($baseName + '.html')
+    $html | Out-File -FilePath $htmlPath -Encoding UTF8
+
+    Write-Info "Report written to: $htmlPath"
 }
 
-[pscustomobject]@{ HtmlPath = $fullPath; EvidencePath = $null }
+if ($OutputFormat -contains 'Json') {
+    $evidence = ConvertTo-AhcEvidence -Results $results -Catalog (Get-AhcCatalog)
+
+    $evidencePath = Join-Path $basePath ($baseName + '.evidence.json')
+    Export-AhcEvidence -Evidence $evidence -Path $evidencePath
+
+    Write-Info "Evidence written to: $evidencePath"
+}
+
+if ($OpenAfterExport -and $htmlPath) {
+    Start-Process $htmlPath
+}
+
+[pscustomobject]@{ HtmlPath = $htmlPath; EvidencePath = $evidencePath }
 }

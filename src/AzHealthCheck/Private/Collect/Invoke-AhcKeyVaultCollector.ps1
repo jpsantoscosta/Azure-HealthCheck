@@ -16,6 +16,7 @@ $sname = $Subscription.Name
 $kvList = @(Invoke-AhcRead -Results $Results -CheckIds @('SEC-001', 'SEC-002') -SubscriptionId $sid -Scope 'vaults' -ScriptBlock {
     Get-AzKeyVault -ErrorAction Stop
 })
+if ($kvList.Count -gt 0) { Add-AhcEvaluated -Results $Results -CheckId 'SEC-001' -Count $kvList.Count }
 $now    = Get-Date
 $limit  = $now.AddDays(90)
 
@@ -43,8 +44,10 @@ foreach ($kv in $kvList) {
         Location         = $kv.Location
         SoftDelete       = $softDelete
         PurgeProtection  = $purgeProt
+        ResourceId       = $kv.ResourceId
     })
 
+    $naBeforeObjects = $Results.NotAssessed.Count
     $secrets = @(Invoke-AhcRead -Results $Results -CheckIds @('SEC-002') -SubscriptionId $sid -Scope "$($kv.VaultName)/secrets" -ScriptBlock {
         Get-AzKeyVaultSecret -VaultName $kv.VaultName -ErrorAction Stop
     })
@@ -61,6 +64,7 @@ foreach ($kv in $kvList) {
                 Name             = $sec.Name
                 ExpiresOn        = $exp.ToString('u')
                 DaysToExpiry     = $days
+                ResourceId       = $kv.ResourceId
             })
         }
     }
@@ -81,6 +85,7 @@ foreach ($kv in $kvList) {
                 Name             = $cert.Name
                 ExpiresOn        = $exp.ToString('u')
                 DaysToExpiry     = $days
+                ResourceId       = $kv.ResourceId
             })
         }
     }
@@ -101,8 +106,12 @@ foreach ($kv in $kvList) {
                 Name             = $key.Name
                 ExpiresOn        = $exp.ToString('u')
                 DaysToExpiry     = $days
+                ResourceId       = $kv.ResourceId
             })
         }
     }
+
+    # SEC-002 evaluates a vault only when its secrets, certificates and keys were all read.
+    if ($Results.NotAssessed.Count -eq $naBeforeObjects) { Add-AhcEvaluated -Results $Results -CheckId 'SEC-002' -Count 1 }
 }
 }

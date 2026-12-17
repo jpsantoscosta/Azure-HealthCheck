@@ -45,5 +45,6 @@ foreach ($key in @($Settings.Keys)) { $effective[$key] = $Settings[$key] }
     Totals      = @{}
     SubStats    = New-Object 'System.Collections.Generic.List[object]'
     NotAssessed = New-Object 'System.Collections.Generic.List[object]'
+    Evaluated   = @{}
 }
 }

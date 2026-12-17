@@ -15,7 +15,8 @@ function New-AhcFixtureData {
     $loc = 'uksouth'
 
     $rgId   = { param($s, $rg) "/subscriptions/$s/resourceGroups/$rg" }
-    $resId  = { param($s, $rg, $type, $name) "/subscriptions/$s/resourceGroups/$rg/providers/$type/$name" }
+    # Called as (sub, rg, 'Provider/type', name) or (sub, rg, 'Provider', 'type', name): the last form used to lose the name.
+    $resId  = { param($s, $rg, $type, $name, $leaf) if ($leaf) { "/subscriptions/$s/resourceGroups/$rg/providers/$type/$name/$leaf" } else { "/subscriptions/$s/resourceGroups/$rg/providers/$type/$name" } }
 
     # ---- Subscription A ----
     $vmAppId    = & $resId $a 'rg-prod-app'  'Microsoft.Compute' 'virtualMachines' 'vm-app01'

@@ -24,6 +24,13 @@ $vmList   = @(Invoke-AhcRead -Results $Results -CheckIds @('GOV-003', 'CMP-003',
 $vmReadFailed = $Results.NotAssessed.Count -gt $naBefore
 $vmTotalSub   = $vmList.Count
 
+# A VM read that worked evaluates the VM-fed checks. GOV-003 adds its resource groups in the governance collector.
+if (-not $vmReadFailed) {
+    foreach ($ahcVmCheck in @('GOV-003', 'CMP-003', 'CMP-004')) {
+        Add-AhcEvaluated -Results $Results -CheckId $ahcVmCheck -Count $vmTotalSub
+    }
+}
+
 $protectedVmNames = [System.Collections.Generic.HashSet[string]]::new()
 
 # When protection cannot be determined (vault list or any backup-item read failed), no VM is
@@ -73,6 +80,9 @@ foreach ($vault in $vaults) {
     }
 }
 
+# BCR-001 evaluates the VMs only when protection could be determined.
+if (-not $vmReadFailed -and -not $backupUnknown) { Add-AhcEvaluated -Results $Results -CheckId 'BCR-001' -Count $vmTotalSub }
+
 # CPU window
 $cpuEnd   = Get-Date
 $cpuStart = $cpuEnd.AddDays(-7)
@@ -97,6 +107,7 @@ foreach ($vm in $vmList) {
             VMName           = $vmName
             Location         = $location
             PowerState       = $powerState
+            ResourceId       = $vm.Id
         })
     }
 
@@ -122,6 +133,7 @@ foreach ($vm in $vmList) {
             ResourceName     = $vmName
             Location         = $location
             MissingTags      = ($missingVmTags -join ', ')
+            ResourceId       = $vm.Id
         })
     }
 
@@ -133,6 +145,7 @@ foreach ($vm in $vmList) {
             VMName           = $vmName
             Location         = $location
             BackupProtected  = $false
+            ResourceId       = $vm.Id
         })
     }
 
@@ -177,6 +190,7 @@ foreach ($vm in $vmList) {
             HasUnmanagedDisk = $hasUnmanaged
             OsDiskType       = $osDiskType
             DataDiskTypes    = ($dataTypes -join ', ')
+            ResourceId       = $vm.Id
         })
     }
 
@@ -184,6 +198,7 @@ foreach ($vm in $vmList) {
     # Note: one metrics API call per VM -- can be slow in large estates.
     # A metric with no data is not a failure; only an exception is recorded.
     if ($vm.Id) {
+        $naBefore = $Results.NotAssessed.Count
         $metric = Invoke-AhcRead -Results $Results -CheckIds @('CMP-005') -SubscriptionId $sid -Scope $vmName -ScriptBlock {
             Get-AzMetric `
                 -ResourceId $vm.Id `
@@ -195,6 +210,9 @@ foreach ($vm in $vmList) {
                 -ErrorAction Stop `
                 -WarningAction SilentlyContinue
         }
+
+        # CMP-005 evaluates the VMs whose metric read did not throw (no data is not a failure).
+        if ($Results.NotAssessed.Count -eq $naBefore) { Add-AhcEvaluated -Results $Results -CheckId 'CMP-005' -Count 1 }
 
         $avgVals = @()
         if ($metric -and $metric.Data) {
@@ -219,6 +237,7 @@ foreach ($vm in $vmList) {
                     CpuMaxSample7d   = $max
                     Threshold        = $CpuHighThresholdPercent
                     IsRisk           = $true
+                    ResourceId       = $vm.Id
                 })
             }
         }
@@ -245,6 +264,7 @@ if ($CpuTopNPerSubscription -gt 0) {
 $disks = @(Invoke-AhcRead -Results $Results -CheckIds @('CMP-001') -SubscriptionId $sid -Scope 'disks' -ScriptBlock {
     Get-AzDisk -ErrorAction Stop
 })
+if ($disks.Count -gt 0) { Add-AhcEvaluated -Results $Results -CheckId 'CMP-001' -Count $disks.Count }
 foreach ($disk in $disks) {
     if (-not $disk.ManagedBy) {
         $Results.Rows.Disk.Add([pscustomobject]@{
@@ -255,6 +275,7 @@ foreach ($disk in $disks) {
             Location         = $disk.Location
             SkuName          = $disk.Sku.Name
             DiskSizeGB       = $disk.DiskSizeGB
+            ResourceId       = $disk.Id
         })
     }
 }
@@ -265,6 +286,7 @@ foreach ($disk in $disks) {
 $pips = @(Invoke-AhcRead -Results $Results -CheckIds @('CMP-002') -SubscriptionId $sid -Scope 'publicIPAddresses' -ScriptBlock {
     Get-AzPublicIpAddress -ErrorAction Stop
 })
+if ($pips.Count -gt 0) { Add-AhcEvaluated -Results $Results -CheckId 'CMP-002' -Count $pips.Count }
 foreach ($pip in $pips) {
     if (-not $pip.IpConfiguration) {
         $Results.Rows.Pip.Add([pscustomobject]@{
@@ -276,6 +298,7 @@ foreach ($pip in $pips) {
             AllocationMethod = $pip.PublicIpAllocationMethod
             SkuName          = $pip.Sku.Name
             IpAddress        = $pip.IpAddress
+            ResourceId       = $pip.Id
         })
     }
 }
