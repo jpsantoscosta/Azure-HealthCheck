@@ -1,0 +1,1552 @@
+<!DOCTYPE html><html><head><meta charset='utf-8' />
+<title>Azure Health Check</title>
+<script src='https://cdn.jsdelivr.net/npm/chart.js'></script>
+<script src='https://cdn.jsdelivr.net/npm/chartjs-chart-matrix@2.0.0'></script>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: #f3f4f6;
+    margin: 0;
+    padding: 0;
+    color: #1f2933;
+}
+.header {
+    background: #2563EB;
+    color: white;
+    padding: 24px 32px 20px 32px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.15);
+}
+.header-title {
+    font-size: 28px;
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+.header-sub {
+    font-size: 14px;
+    opacity: 0.9;
+}
+.header-sub a {
+    color: #bfdbfe;
+    text-decoration: underline;
+}
+.header-meta {
+    margin-top: 8px;
+    font-size: 12px;
+    opacity: 0.9;
+}
+.header-links {
+    margin-top: 6px;
+    font-size: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+}
+.header-links a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #dbeafe;
+    text-decoration: none;
+}
+.header-links a:hover {
+    text-decoration: underline;
+}
+.header-links .icon {
+    width: 14px;
+    height: 14px;
+    fill: #dbeafe;
+}
+.main {
+    padding: 24px 32px 40px 32px;
+    max-width: 1400px;
+    margin: 0 auto;
+}
+.summary-cards {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 16px;
+}
+.card {
+    background: white;
+    border-radius: 16px;
+    padding: 16px 20px;
+    box-shadow: 0 1px 4px rgba(15,23,42,0.12);
+}
+.card-title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: #6b7280;
+}
+.card-value {
+    font-size: 26px;
+    font-weight: 600;
+    margin-top: 4px;
+}
+.card-sub {
+    font-size: 11px;
+    margin-top: 4px;
+    color: #6b7280;
+}
+.bad {
+    color: #b91c1c;
+    font-weight: 500;
+}
+.good {
+    color: #15803d;
+    font-weight: 500;
+}
+.subscription-filters {
+    margin-top: 20px;
+    margin-bottom: 8px;
+    font-size: 12px;
+}
+.subscription-filters-controls {
+    margin-bottom: 6px;
+}
+.subscription-filters-controls button {
+    margin-right: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid #d1d5db;
+    background: #ffffff;
+    cursor: pointer;
+    font-size: 11px;
+}
+.subscription-filters-controls button:hover {
+    background: #eff6ff;
+}
+.subscription-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    margin-top: 4px;
+}
+.subscription-list label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: #e5edff;
+    color: #1d4ed8;
+}
+.subscription-list input[type=checkbox] {
+    accent-color: #2563eb;
+}
+.sub-header {
+    margin-top: 30px;
+    margin-bottom: 6px;
+    font-size: 14px;
+}
+.sub-header strong {
+    font-weight: 600;
+}
+.sub-meta {
+    font-size: 11px;
+    color: #6b7280;
+}
+.sub-metrics {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 10px;
+    margin-bottom: 10px;
+}
+.sub-card {
+    background: white;
+    border-radius: 16px;
+    padding: 10px 14px;
+    box-shadow: 0 1px 4px rgba(15,23,42,0.08);
+}
+.sub-card-title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: #6b7280;
+}
+.sub-card-value {
+    font-size: 20px;
+    font-weight: 600;
+    margin-top: 2px;
+}
+.section {
+    margin-top: 10px;
+    margin-bottom: 26px;
+    padding: 16px 18px;
+    background: #f9fafb;
+    border-radius: 18px;
+    box-shadow: 0 1px 3px rgba(15,23,42,0.06);
+}
+.table-wrap {
+    margin-top: 12px;
+}
+.table-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+}
+.table-title {
+    font-size: 13px;
+    font-weight: 600;
+}
+.export-btn {
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid #d1d5db;
+    background: #ffffff;
+    cursor: pointer;
+}
+.export-btn:hover {
+    background: #eff6ff;
+}
+.table-scroll {
+    max-height: 260px;
+    overflow: auto;
+    border-radius: 12px;
+    border: 1px solid #e5e7eb;
+    background: white;
+}
+.table-scroll table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 12px;
+}
+.table-scroll th {
+    position: sticky;
+    top: 0;
+    background: #eff6ff;
+    text-align: left;
+    padding: 6px 8px;
+    border-bottom: 1px solid #d1d5db;
+}
+.table-scroll td {
+    padding: 5px 8px;
+    border-bottom: 1px solid #f3f4f6;
+}
+.table-scroll tr:nth-child(even) td {
+    background: #f9fafb;
+}
+.row-risk td {
+    background: #fef2f2 !important;
+}
+.empty {
+    font-size: 12px;
+    color: #6b7280;
+    margin-top: 6px;
+}
+.footer {
+    margin-top: 32px;
+    font-size: 11px;
+    color: #9ca3af;
+    text-align: right;
+}
+.hidden-sub { display: none; }
+
+.charts-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 20px;
+}
+.chart-card {
+    background: white;
+    border-radius: 16px;
+    padding: 14px 16px;
+    box-shadow: 0 1px 4px rgba(15,23,42,0.08);
+}
+.chart-title {
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 2px;
+}
+.chart-sub {
+    font-size: 11px;
+    color: #6b7280;
+    margin-bottom: 8px;
+}
+.chart-card canvas {
+    width: 100%;
+    max-height: 260px;
+}
+.chart-card-full { margin-top: 10px; }
+
+.heatmap-legend {
+    margin-top: 8px;
+    font-size: 11px;
+    color: #6b7280;
+}
+.heat-legend-dot {
+    display: inline-block;
+    width: 16px;
+    height: 8px;
+    border-radius: 999px;
+    margin-right: 4px;
+}
+.heat-none { background: #e5e7eb; }
+.heat-low  { background: #facc15; }
+.heat-med  { background: #fb923c; }
+.heat-high { background: #dc2626; }
+
+.about-list {
+    margin-top: 8px;
+    padding-left: 18px;
+    font-size: 12px;
+    color: #4b5563;
+}
+.about-list li { margin-bottom: 3px; }
+
+@media (max-width: 1100px) {
+    .summary-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sub-metrics   { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .charts-grid   { grid-template-columns: 1fr; }
+}
+@media (max-width: 768px) {
+    .summary-cards { grid-template-columns: 1fr; }
+    .sub-metrics   { grid-template-columns: 1fr 1fr; }
+}
+</style>
+</head><body>
+<div class="header">
+  <div class="header-title">Azure Health Check</div>
+  <div class="header-sub">Environment overview for governance, compute, storage, network and Key Vault</div>
+  <div class="header-sub">Author: Joao Paulo Costa</div>
+
+  <div class="header-links">
+    <a href="https://getpractical.co.uk" target="_blank" rel="noopener noreferrer">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 2a10 10 0 1 0 .001 20.001A10 10 0 0 0 12 2zm-1 17.93A8.001 8.001 0 0 1 4.07 13H7c.46 2.28 1.57 4.31 3 5.93v1zM4.07 11A8.001 8.001 0 0 1 11 4.07V5c-1.43 1.62-2.54 3.65-3 5.93H4.07zM13 4.07A8.001 8.001 0 0 1 19.93 11H17c-.46-2.28-1.57-4.31-3-5.93V4.07zM17 13h2.93A8.001 8.001 0 0 1 13 19.93V19c1.43-1.62 2.54-3.65 3-5.93z" />
+      </svg>
+      getpractical.co.uk
+    </a>
+
+    <a href="https://www.linkedin.com/in/jpsantoscosta" target="_blank" rel="noopener noreferrer">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4.98 3.5C4.98 4.88 3.9 6 2.5 6S0 4.88 0 3.5 1.08 1 2.5 1s2.48 1.12 2.48 2.5zM.2 8.26h4.6V23H.2zM8.34 8.26h4.41v2.01h.06c.61-1.16 2.1-2.39 4.33-2.39 4.63 0 5.48 3.05 5.48 7.01V23h-4.6v-7.1c0-1.69-.03-3.86-2.35-3.86-2.36 0-2.72 1.84-2.72 3.74V23h-4.6z" />
+      </svg>
+      LinkedIn
+    </a>
+
+    <a href="https://github.com/jpsantoscosta" target="_blank" rel="noopener noreferrer">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.09 3.29 9.4 7.86 10.93.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.53-1.34-1.3-1.7-1.3-1.7-1.06-.73.08-.72.08-.72 1.17.08 1.78 1.2 1.78 1.2 1.04 1.77 2.73 1.26 3.4.96.11-.76.41-1.26.75-1.55-2.56-.29-5.26-1.28-5.26-5.7 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.47.11-3.06 0 0 .97-.31 3.18 1.18a10.9 10.9 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.77.11 3.06.74.8 1.18 1.83 1.18 3.09 0 4.43-2.7 5.41-5.28 5.69.42.36.8 1.09.8 2.2 0 1.59-.02 2.87-.02 3.26 0 .31.21.68.8.56A10.52 10.52 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z" />
+      </svg>
+      GitHub
+    </a>
+  </div>
+
+  <div class="header-meta">
+    Tenant: 11111111-1111-1111-1111-111111111111 |
+    Subscriptions: 2 |
+    Run (UTC): 2026-12-17 09:00:00 |
+    User: consultant@contoso.example
+  </div>
+</div>
+<div class="main">
+<div class="section">
+  <div class="table-title">About this report</div>
+  <div class="sub-meta">
+    This report provides a high-level health overview of your Azure subscriptions. It focuses on common
+    governance, protection and hygiene issues that typically surface during health checks and readiness
+    reviews.
+  </div>
+  <ul class="about-list">
+    <li><strong>Governance</strong> - Resource groups without management locks.</li>
+    <li><strong>Backup</strong> - Azure VMs that do not appear to be protected by Azure Backup.</li>
+    <li><strong>Compute hygiene</strong> - VMs using legacy disk types (HDD / unmanaged) and VMs with high CPU (P95 over last 7 days).</li>
+    <li><strong>Storage</strong> - TLS &lt; 1.2, public blob access enabled, soft delete unclear.</li>
+    <li><strong>Network</strong> - Subnets and NICs without NSG, and NSG rules exposing RDP/SSH from the Internet.</li>
+    <li><strong>Key Vault</strong> - Key Vaults without purge protection and objects expiring soon.</li>
+    <li><strong>Activity Log</strong> - Whether subscription Activity Log diagnostics are configured (any destination).</li>
+    <li><strong>SQL</strong> - Inventory of SQL instances (Azure SQL logical servers, Managed Instances, SQL on Azure VMs).</li>
+    <li><strong>Azure Policy</strong> - Inventory of Policy assignments at subscription scope.</li>
+    <li><strong>Defender for Cloud</strong> - Defender plan coverage per subscription (Standard vs Free). Free tier means the workload is not actively monitored by Defender.</li>
+    <li><strong>Stopped VMs</strong> - Virtual Machines in OS-stopped state (not deallocated). These still incur compute charges.</li>
+    <li><strong>Resource Tagging</strong> - Resource groups and VMs with no tags (or missing required tags if -RequiredTags is specified).</li>
+    <li><strong>Public-facing Resources</strong> - App Services, Storage Accounts, and SQL servers/Managed Instances with public network access not explicitly disabled.</li>
+    <li><strong>Privileged Identity</strong> - Permanent Owner/Contributor role assignments for users and groups that should be managed via PIM instead of direct assignment.</li>
+  </ul>
+</div>
+<div class='summary-cards'>
+<div class='card'>
+  <div class='card-title'>Subscriptions</div>
+  <div class='card-value'><span id='summary-subs-value'>2</span></div>
+  <div class='card-sub'>
+    <span class='bad'><span id='summary-subs-bad'>100</span>% affected</span>
+    &nbsp;&middot;&nbsp;
+    <span class='good'><span id='summary-subs-good'>0</span>% healthy</span>
+  </div>
+</div>
+<div class='card'>
+  <div class='card-title'>RGs without locks</div>
+  <div class='card-value'><span id='summary-rg-value'>3</span></div>
+  <div class='card-sub'>
+    <span class='bad'><span id='summary-rg-bad'>75</span>% affected</span>
+    &nbsp;&middot;&nbsp;
+    <span class='good'><span id='summary-rg-good'>25</span>% ok</span>
+  </div>
+</div>
+<div class='card'>
+  <div class='card-title'>VMs without backup</div>
+  <div class='card-value'><span id='summary-vm-value'>1</span></div>
+  <div class='card-sub'>
+    <span class='bad'><span id='summary-vm-bad'>50</span>% affected</span>
+    &nbsp;&middot;&nbsp;
+    <span class='good'><span id='summary-vm-good'>50</span>% ok</span>
+  </div>
+</div>
+<div class='card'>
+  <div class='card-title'>Storage risks</div>
+  <div class='card-value'><span id='summary-storage-value'>1</span></div>
+  <div class='card-sub'>
+    <span class='bad'><span id='summary-storage-bad'>50</span>% affected</span>
+    &nbsp;&middot;&nbsp;
+    <span class='good'><span id='summary-storage-good'>50</span>% ok</span>
+  </div>
+</div>
+</div>
+<div class='section'>
+  <div class='table-title'>Risk overview</div>
+  <div class='sub-meta'>Global risk distribution and per-subscription concentration.</div>
+  <div class='charts-grid'>
+    <div class='chart-card'>
+      <div class='chart-title'>Risk by category</div>
+      <div class='chart-sub'>Split of all findings across categories (includes Activity Log diagnostics missing).</div>
+      <canvas id='riskDonut'></canvas>
+    </div>
+    <div class='chart-card'>
+      <div class='chart-title'>Heat map by subscription</div>
+      <div class='chart-sub'>Subscriptions (rows) vs categories (columns). Colour indicates severity based on finding count.</div>
+      <canvas id='heatMap'></canvas>
+      <div class='heatmap-legend'>
+        <span class='heat-legend-dot heat-none'></span>None&nbsp;&nbsp;
+        <span class='heat-legend-dot heat-low'></span>Low&nbsp;&nbsp;
+        <span class='heat-legend-dot heat-med'></span>Medium&nbsp;&nbsp;
+        <span class='heat-legend-dot heat-high'></span>High
+      </div>
+    </div>
+  </div>
+</div>
+<div class='section'>
+<div class='table-title'>Top 5 subscriptions by issue count</div>
+<div class='chart-card chart-card-full'><canvas id='topSubsChart'></canvas></div>
+<div class='table-scroll'><table><thead><tr><th>Subscription</th><th>Score</th><th>Approx. issues</th></tr></thead><tbody>
+<tr><td>Contoso Production</td><td>70</td><td>21</td></tr>
+<tr><td>Contoso Development</td><td>85</td><td>4</td></tr>
+</tbody></table></div></div>
+<div class='subscription-filters'>
+<div class='subscription-filters-controls'><strong>Subscriptions:</strong> <button type='button' id='btn-select-all'>Select all</button><button type='button' id='btn-clear-all'>Clear all</button></div>
+<div class='subscription-list'>
+<label><input type='checkbox' class='sub-toggle' data-sub-id='bbbbbbbb-0000-0000-0000-000000000002' checked /> Contoso Development</label>
+<label><input type='checkbox' class='sub-toggle' data-sub-id='aaaaaaaa-0000-0000-0000-000000000001' checked /> Contoso Production</label>
+</div></div>
+<div class='section sub-section' data-subscription-id='bbbbbbbb-0000-0000-0000-000000000002' data-rg-no-locks='1' data-rg-total='1' data-vm-no-backup='0' data-vm-total='0' data-storage-risks='0' data-storage-total='0' data-has-issue='1'>
+<div class='sub-header'><strong>Subscription:</strong> Contoso Development</div>
+<div class='sub-meta'>bbbbbbbb-0000-0000-0000-000000000002</div>
+<div class='sub-metrics'>
+<div class='sub-card'><div class='sub-card-title'>Score</div><div class='sub-card-value'>85</div></div>
+<div class='sub-card'><div class='sub-card-title'>RGs without locks</div><div class='sub-card-value'>1</div></div>
+<div class='sub-card'><div class='sub-card-title'>VMs without backup</div><div class='sub-card-value'>0</div></div>
+<div class='sub-card'><div class='sub-card-title'>Unattached disks</div><div class='sub-card-value'>0</div></div>
+<div class='sub-card'><div class='sub-card-title'>Unattached Public IPs</div><div class='sub-card-value'>0</div></div>
+<div class='sub-card'><div class='sub-card-title'>Storage risks</div><div class='sub-card-value'>0</div></div>
+</div>
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Governance - Resource group locks</div><button type='button' class='export-btn' data-table-id='gov-bbbbbbbb-0000-0000-0000-000000000002'>Export CSV</button></div>
+<div class='table-scroll'><table id='gov-bbbbbbbb-0000-0000-0000-000000000002'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>Location</th>
+<th>LockLevels</th>
+<th>LockCount</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>bbbbbbbb-0000-0000-0000-000000000002</td>
+<td>Contoso Development</td>
+<td>rg-dev-sandbox</td>
+<td>uksouth</td>
+<td>None</td>
+<td>0</td>
+</tr>
+</tbody></table></div></div>
+
+<div class='table-wrap'>
+<div class='table-title'>Compute - Virtual machines without backup</div>
+<div class='empty'>&#10003; No rows to display for this section.</div>
+</div>
+
+<div class='table-wrap'>
+<div class='table-title'>Compute - VMs with legacy disk types (HDD / unmanaged)</div>
+<div class='empty'>&#10003; No rows to display for this section.</div>
+</div>
+
+<div class='table-wrap'>
+<div class='table-title'>Compute - VMs with high CPU (P95 over last 7 days)</div>
+<div class='empty'>&#10003; No rows to display for this section.</div>
+</div>
+<div class='empty' style='margin-top:4px;'>Note: CPU metrics may be missing for some VMs if Azure Monitor metrics are not available/disabled, the VM was recently created, the VM was deallocated for long periods, or you don&#39;t have permission to read metrics. Missing metrics are not treated as a failure by this report.</div>
+<div class='table-wrap'>
+<div class='table-title'>Compute - Unattached disks</div>
+<div class='empty'>&#10003; No rows to display for this section.</div>
+</div>
+
+<div class='table-wrap'>
+<div class='table-title'>Compute - Unattached Public IPs</div>
+<div class='empty'>&#10003; No rows to display for this section.</div>
+</div>
+
+<div class='table-wrap'>
+<div class='table-title'>Storage accounts</div>
+<div class='empty'>&#10003; No rows to display for this section.</div>
+</div>
+
+<div class='table-wrap'>
+<div class='table-title'>Key Vaults - configuration</div>
+<div class='empty'>&#10003; No rows to display for this section.</div>
+</div>
+
+<div class='table-wrap'>
+<div class='table-title'>Key Vault objects expiring in next 90 days</div>
+<div class='empty'>&#10003; No rows to display for this section.</div>
+</div>
+
+<div class='table-wrap'>
+<div class='table-title'>Network - subnets without NSG</div>
+<div class='empty'>&#10003; No rows to display for this section.</div>
+</div>
+
+<div class='table-wrap'>
+<div class='table-title'>Network - NICs without NSG</div>
+<div class='empty'>&#10003; No rows to display for this section.</div>
+</div>
+
+<div class='table-wrap'>
+<div class='table-title'>Network - NSG rules exposing RDP/SSH from Internet</div>
+<div class='empty'>&#10003; No rows to display for this section.</div>
+</div>
+
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Activity Log - diagnostic settings (any destination)</div><button type='button' class='export-btn' data-table-id='actlog-bbbbbbbb-0000-0000-0000-000000000002'>Export CSV</button></div>
+<div class='table-scroll'><table id='actlog-bbbbbbbb-0000-0000-0000-000000000002'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>DiagnosticConfigured</th>
+<th>Destinations</th>
+<th>IsRisk</th>
+</tr></thead>
+<tbody>
+<tr class='row-risk'>
+<td>bbbbbbbb-0000-0000-0000-000000000002</td>
+<td>Contoso Development</td>
+<td>False</td>
+<td></td>
+<td>True</td>
+</tr>
+</tbody></table></div></div>
+
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>SQL - instances inventory (Azure SQL / MI / SQL on VM)</div><button type='button' class='export-btn' data-table-id='sql-bbbbbbbb-0000-0000-0000-000000000002'>Export CSV</button></div>
+<div class='table-scroll'><table id='sql-bbbbbbbb-0000-0000-0000-000000000002'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>ResourceType</th>
+<th>Name</th>
+<th>Location</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>bbbbbbbb-0000-0000-0000-000000000002</td>
+<td>Contoso Development</td>
+<td></td>
+<td>Microsoft.Sql/servers</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>bbbbbbbb-0000-0000-0000-000000000002</td>
+<td>Contoso Development</td>
+<td></td>
+<td>Microsoft.Sql/managedInstances</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>bbbbbbbb-0000-0000-0000-000000000002</td>
+<td>Contoso Development</td>
+<td></td>
+<td>Microsoft.SqlVirtualMachine/sqlVirtualMachines</td>
+<td></td>
+<td></td>
+</tr>
+</tbody></table></div></div>
+
+<div class='table-wrap'>
+<div class='table-title'>Azure Policy - assignments (subscription scope)</div>
+<div class='empty'>&#10003; No rows to display for this section.</div>
+</div>
+
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Defender for Cloud - plan coverage</div><button type='button' class='export-btn' data-table-id='def-bbbbbbbb-0000-0000-0000-000000000002'>Export CSV</button></div>
+<div class='table-scroll'><table id='def-bbbbbbbb-0000-0000-0000-000000000002'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>PlanName</th>
+<th>Tier</th>
+<th>IsRisk</th>
+</tr></thead>
+<tbody>
+<tr class='row-risk'>
+<td>bbbbbbbb-0000-0000-0000-000000000002</td>
+<td>Contoso Development</td>
+<td>VirtualMachines</td>
+<td>Free</td>
+<td>True</td>
+</tr>
+</tbody></table></div></div>
+
+<div class='table-wrap'>
+<div class='table-title'>Compute - VMs in stopped state (not deallocated)</div>
+<div class='empty'>&#10003; No rows to display for this section.</div>
+</div>
+<div class='empty' style='margin-top:4px;'>Note: &#39;VM stopped&#39; means the OS was shut down but the VM was not deallocated. Azure still charges for compute in this state. Deallocated VMs are not listed here.</div>
+<div class='table-wrap'>
+<div class='table-title'>Tagging gaps - resource groups and VMs</div>
+<div class='empty'>&#10003; No rows to display for this section.</div>
+</div>
+<div class='empty' style='margin-top:4px;'>Note: Only resource groups and virtual machines are checked for tagging gaps. Use -RequiredTags to specify required tag names; if omitted, resources with no tags at all are reported.</div>
+<div class='table-wrap'>
+<div class='table-title'>Security - App Services with public network access enabled</div>
+<div class='empty'>&#10003; No rows to display for this section.</div>
+</div>
+<div class='empty' style='margin-top:4px;'>Note: App Services listed here have PublicNetworkAccess not explicitly set to &#39;Disabled&#39;. This means they may be reachable from the public internet. Consider enabling access restrictions or VNet integration.</div>
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Security - SQL servers/Managed Instances with public network access enabled</div><button type='button' class='export-btn' data-table-id='pubsql-bbbbbbbb-0000-0000-0000-000000000002'>Export CSV</button></div>
+<div class='table-scroll'><table id='pubsql-bbbbbbbb-0000-0000-0000-000000000002'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>ResourceType</th>
+<th>Name</th>
+<th>Location</th>
+<th>PublicNetworkAccess</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>bbbbbbbb-0000-0000-0000-000000000002</td>
+<td>Contoso Development</td>
+<td></td>
+<td>Microsoft.Sql/servers</td>
+<td></td>
+<td></td>
+<td>Enabled (default)</td>
+</tr>
+</tbody></table></div></div>
+<div class='empty' style='margin-top:4px;'>Note: SQL logical servers where publicNetworkAccess is not Disabled, and Managed Instances where publicDataEndpointEnabled is true, are listed here.</div>
+<div class='table-wrap'>
+<div class='table-title'>Security - Storage Accounts with no network firewall (DefaultAction: Allow)</div>
+<div class='empty'>&#10003; No rows to display for this section.</div>
+</div>
+<div class='empty' style='margin-top:4px;'>Note: Storage Accounts where the network firewall default action is &#39;Allow&#39; (no IP or VNet rules applied) are listed here. This is separate from blob-level public access.</div>
+<div class='table-wrap'>
+<div class='table-title'>Security - Permanent Owner/Contributor assignments (users/groups without PIM)</div>
+<div class='empty'>&#10003; No rows to display for this section.</div>
+</div>
+<div class='empty' style='margin-top:4px;'>Note: Only permanent direct role assignments for users and groups are returned here. PIM-eligible (not yet activated) assignments do not appear as permanent assignments and are not listed. Service principals and managed identities are excluded.</div>
+</div>
+<div class='section sub-section' data-subscription-id='aaaaaaaa-0000-0000-0000-000000000001' data-rg-no-locks='2' data-rg-total='3' data-vm-no-backup='1' data-vm-total='2' data-storage-risks='1' data-storage-total='2' data-has-issue='1'>
+<div class='sub-header'><strong>Subscription:</strong> Contoso Production</div>
+<div class='sub-meta'>aaaaaaaa-0000-0000-0000-000000000001</div>
+<div class='sub-metrics'>
+<div class='sub-card'><div class='sub-card-title'>Score</div><div class='sub-card-value'>70</div></div>
+<div class='sub-card'><div class='sub-card-title'>RGs without locks</div><div class='sub-card-value'>2</div></div>
+<div class='sub-card'><div class='sub-card-title'>VMs without backup</div><div class='sub-card-value'>1</div></div>
+<div class='sub-card'><div class='sub-card-title'>Unattached disks</div><div class='sub-card-value'>1</div></div>
+<div class='sub-card'><div class='sub-card-title'>Unattached Public IPs</div><div class='sub-card-value'>1</div></div>
+<div class='sub-card'><div class='sub-card-title'>Storage risks</div><div class='sub-card-value'>1</div></div>
+</div>
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Governance - Resource group locks</div><button type='button' class='export-btn' data-table-id='gov-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='gov-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>Location</th>
+<th>LockLevels</th>
+<th>LockCount</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-data</td>
+<td>uksouth</td>
+<td>None</td>
+<td>0</td>
+</tr>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-shared</td>
+<td>uksouth</td>
+<td>None</td>
+<td>0</td>
+</tr>
+</tbody></table></div></div>
+
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Compute - Virtual machines without backup</div><button type='button' class='export-btn' data-table-id='vm-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='vm-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>VMName</th>
+<th>Location</th>
+<th>BackupProtected</th>
+</tr></thead>
+<tbody>
+<tr class='row-risk'>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-data</td>
+<td>vm-legacy01</td>
+<td>uksouth</td>
+<td>False</td>
+</tr>
+</tbody></table></div></div>
+
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Compute - VMs with legacy disk types (HDD / unmanaged)</div><button type='button' class='export-btn' data-table-id='vmdisk-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='vmdisk-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>VMName</th>
+<th>Location</th>
+<th>HasHddDisk</th>
+<th>HasUnmanagedDisk</th>
+<th>OsDiskType</th>
+<th>DataDiskTypes</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-data</td>
+<td>vm-legacy01</td>
+<td>uksouth</td>
+<td>True</td>
+<td>True</td>
+<td>Standard_LRS</td>
+<td>Unmanaged</td>
+</tr>
+</tbody></table></div></div>
+
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Compute - VMs with high CPU (P95 over last 7 days)</div><button type='button' class='export-btn' data-table-id='vmcpu-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='vmcpu-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>VMName</th>
+<th>Location</th>
+<th>CpuAvg7d</th>
+<th>CpuP95_7d</th>
+<th>CpuMaxSample7d</th>
+<th>Threshold</th>
+<th>IsRisk</th>
+</tr></thead>
+<tbody>
+<tr class='row-risk'>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-app</td>
+<td>vm-app01</td>
+<td>uksouth</td>
+<td>90</td>
+<td>90</td>
+<td>90</td>
+<td>80</td>
+<td>True</td>
+</tr>
+</tbody></table></div></div>
+<div class='empty' style='margin-top:4px;'>Note: CPU metrics may be missing for some VMs if Azure Monitor metrics are not available/disabled, the VM was recently created, the VM was deallocated for long periods, or you don&#39;t have permission to read metrics. Missing metrics are not treated as a failure by this report.</div>
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Compute - Unattached disks</div><button type='button' class='export-btn' data-table-id='disk-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='disk-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>DiskName</th>
+<th>Location</th>
+<th>SkuName</th>
+<th>DiskSizeGB</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-data</td>
+<td>disk-orphan01</td>
+<td>uksouth</td>
+<td>Standard_LRS</td>
+<td>128</td>
+</tr>
+</tbody></table></div></div>
+
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Compute - Unattached Public IPs</div><button type='button' class='export-btn' data-table-id='pip-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='pip-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>PublicIpName</th>
+<th>Location</th>
+<th>AllocationMethod</th>
+<th>SkuName</th>
+<th>IpAddress</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-data</td>
+<td>pip-orphan01</td>
+<td>uksouth</td>
+<td>Static</td>
+<td>Standard</td>
+<td>20.0.0.10</td>
+</tr>
+</tbody></table></div></div>
+
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Storage accounts</div><button type='button' class='export-btn' data-table-id='stg-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='stg-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>StorageAccountName</th>
+<th>Location</th>
+<th>Kind</th>
+<th>Replication</th>
+<th>MinimumTlsVersion</th>
+<th>AllowBlobPublicAccess</th>
+<th>SoftDeleteEnabled</th>
+<th>PublicNetworkAccess</th>
+<th>RiskCategory</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-app</td>
+<td>stprodapp01</td>
+<td>uksouth</td>
+<td>StorageV2</td>
+<td>Standard_GRS</td>
+<td>1.2</td>
+<td>False</td>
+<td>Enabled</td>
+<td>Deny</td>
+<td>None</td>
+</tr>
+<tr class='row-risk'>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-data</td>
+<td>stlegacy01</td>
+<td>uksouth</td>
+<td>Storage</td>
+<td>Standard_LRS</td>
+<td>1.0</td>
+<td>True</td>
+<td>Disabled</td>
+<td>Allow</td>
+<td>TLS &lt; 1.2; Blob public access</td>
+</tr>
+</tbody></table></div></div>
+
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Key Vaults - configuration</div><button type='button' class='export-btn' data-table-id='kv-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='kv-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>VaultName</th>
+<th>Location</th>
+<th>SoftDelete</th>
+<th>PurgeProtection</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-app</td>
+<td>kv-prod-app</td>
+<td>uksouth</td>
+<td>True</td>
+<td>True</td>
+</tr>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-data</td>
+<td>kv-legacy</td>
+<td>uksouth</td>
+<td>True</td>
+<td>False</td>
+</tr>
+</tbody></table></div></div>
+
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Key Vault objects expiring in next 90 days</div><button type='button' class='export-btn' data-table-id='kvexp-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='kvexp-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>VaultName</th>
+<th>ObjectType</th>
+<th>Name</th>
+<th>ExpiresOn</th>
+<th>DaysToExpiry</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-app</td>
+<td>kv-prod-app</td>
+<td>Secret</td>
+<td>sql-conn</td>
+<td>2027-01-16 00:00:00Z</td>
+<td>30</td>
+</tr>
+</tbody></table></div></div>
+
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Network - subnets without NSG</div><button type='button' class='export-btn' data-table-id='nsgsub-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='nsgsub-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>VNetName</th>
+<th>SubnetName</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-app</td>
+<td>vnet-prod</td>
+<td>snet-legacy</td>
+</tr>
+</tbody></table></div></div>
+
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Network - NICs without NSG</div><button type='button' class='export-btn' data-table-id='nsgnic-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='nsgnic-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>NicName</th>
+<th>Location</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-data</td>
+<td>nic-legacy01</td>
+<td>uksouth</td>
+</tr>
+</tbody></table></div></div>
+
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Network - NSG rules exposing RDP/SSH from Internet</div><button type='button' class='export-btn' data-table-id='nsgrule-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='nsgrule-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>NsgName</th>
+<th>RuleName</th>
+<th>Source</th>
+<th>DestinationPorts</th>
+<th>Priority</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-app</td>
+<td>nsg-app</td>
+<td>AllowRdpInternet</td>
+<td>*</td>
+<td>3389</td>
+<td>100</td>
+</tr>
+</tbody></table></div></div>
+
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Activity Log - diagnostic settings (any destination)</div><button type='button' class='export-btn' data-table-id='actlog-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='actlog-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>DiagnosticConfigured</th>
+<th>Destinations</th>
+<th>IsRisk</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>True</td>
+<td>Log Analytics</td>
+<td>False</td>
+</tr>
+</tbody></table></div></div>
+
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>SQL - instances inventory (Azure SQL / MI / SQL on VM)</div><button type='button' class='export-btn' data-table-id='sql-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='sql-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>ResourceType</th>
+<th>Name</th>
+<th>Location</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-data</td>
+<td>Microsoft.Sql/servers</td>
+<td>sql-prod-01</td>
+<td>uksouth</td>
+</tr>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td></td>
+<td>Microsoft.Sql/managedInstances</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td></td>
+<td>Microsoft.SqlVirtualMachine/sqlVirtualMachines</td>
+<td></td>
+<td></td>
+</tr>
+</tbody></table></div></div>
+
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Azure Policy - assignments (subscription scope)</div><button type='button' class='export-btn' data-table-id='pol-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='pol-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>DisplayName</th>
+<th>Scope</th>
+<th>PolicyDefinitionId</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>Allowed locations</td>
+<td>/subscriptions/aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>/providers/Microsoft.Authorization/policyDefinitions/e56962a6-4747-49cd-b67b-bf8b01975c4c</td>
+</tr>
+</tbody></table></div></div>
+
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Defender for Cloud - plan coverage</div><button type='button' class='export-btn' data-table-id='def-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='def-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>PlanName</th>
+<th>Tier</th>
+<th>IsRisk</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>VirtualMachines</td>
+<td>Standard</td>
+<td>False</td>
+</tr>
+<tr class='row-risk'>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>StorageAccounts</td>
+<td>Free</td>
+<td>True</td>
+</tr>
+</tbody></table></div></div>
+
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Compute - VMs in stopped state (not deallocated)</div><button type='button' class='export-btn' data-table-id='vstop-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='vstop-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>VMName</th>
+<th>Location</th>
+<th>PowerState</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-data</td>
+<td>vm-legacy01</td>
+<td>uksouth</td>
+<td>VM stopped</td>
+</tr>
+</tbody></table></div></div>
+<div class='empty' style='margin-top:4px;'>Note: &#39;VM stopped&#39; means the OS was shut down but the VM was not deallocated. Azure still charges for compute in this state. Deallocated VMs are not listed here.</div>
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Tagging gaps - resource groups and VMs</div><button type='button' class='export-btn' data-table-id='tag-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='tag-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceType</th>
+<th>ResourceGroup</th>
+<th>ResourceName</th>
+<th>Location</th>
+<th>MissingTags</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>ResourceGroup</td>
+<td>rg-shared</td>
+<td>rg-shared</td>
+<td>uksouth</td>
+<td>(no tags)</td>
+</tr>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>VirtualMachine</td>
+<td>rg-prod-data</td>
+<td>vm-legacy01</td>
+<td>uksouth</td>
+<td>(no tags)</td>
+</tr>
+</tbody></table></div></div>
+<div class='empty' style='margin-top:4px;'>Note: Only resource groups and virtual machines are checked for tagging gaps. Use -RequiredTags to specify required tag names; if omitted, resources with no tags at all are reported.</div>
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Security - App Services with public network access enabled</div><button type='button' class='export-btn' data-table-id='pubapp-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='pubapp-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>AppServiceName</th>
+<th>Location</th>
+<th>Kind</th>
+<th>PublicNetworkAccess</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-app</td>
+<td>app-prod-web</td>
+<td>uksouth</td>
+<td>app</td>
+<td>Enabled (default)</td>
+</tr>
+</tbody></table></div></div>
+<div class='empty' style='margin-top:4px;'>Note: App Services listed here have PublicNetworkAccess not explicitly set to &#39;Disabled&#39;. This means they may be reachable from the public internet. Consider enabling access restrictions or VNet integration.</div>
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Security - SQL servers/Managed Instances with public network access enabled</div><button type='button' class='export-btn' data-table-id='pubsql-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='pubsql-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>ResourceType</th>
+<th>Name</th>
+<th>Location</th>
+<th>PublicNetworkAccess</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-data</td>
+<td>Microsoft.Sql/servers</td>
+<td>sql-prod-01</td>
+<td>uksouth</td>
+<td>Enabled</td>
+</tr>
+</tbody></table></div></div>
+<div class='empty' style='margin-top:4px;'>Note: SQL logical servers where publicNetworkAccess is not Disabled, and Managed Instances where publicDataEndpointEnabled is true, are listed here.</div>
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Security - Storage Accounts with no network firewall (DefaultAction: Allow)</div><button type='button' class='export-btn' data-table-id='pubstg-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='pubstg-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>ResourceGroup</th>
+<th>StorageAccountName</th>
+<th>Location</th>
+<th>Kind</th>
+<th>PublicNetworkAccess</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-data</td>
+<td>stlegacy01</td>
+<td>uksouth</td>
+<td>Storage</td>
+<td>Allow</td>
+</tr>
+</tbody></table></div></div>
+<div class='empty' style='margin-top:4px;'>Note: Storage Accounts where the network firewall default action is &#39;Allow&#39; (no IP or VNet rules applied) are listed here. This is separate from blob-level public access.</div>
+<div class='table-wrap'>
+<div class='table-header'><div class='table-title'>Security - Permanent Owner/Contributor assignments (users/groups without PIM)</div><button type='button' class='export-btn' data-table-id='privid-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
+<div class='table-scroll'><table id='privid-aaaaaaaa-0000-0000-0000-000000000001'>
+<thead><tr>
+<th>SubscriptionId</th>
+<th>SubscriptionName</th>
+<th>PrincipalName</th>
+<th>PrincipalType</th>
+<th>PrincipalId</th>
+<th>Role</th>
+<th>Scope</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>Alice Admin</td>
+<td>User</td>
+<td>00000000-0000-0000-0000-0000000000a1</td>
+<td>Owner</td>
+<td>/subscriptions/aaaaaaaa-0000-0000-0000-000000000001</td>
+</tr>
+</tbody></table></div></div>
+<div class='empty' style='margin-top:4px;'>Note: Only permanent direct role assignments for users and groups are returned here. PIM-eligible (not yet activated) assignments do not appear as permanent assignments and are not listed. Service principals and managed identities are excluded.</div>
+</div>
+<div class='footer'>Report generated at 2026-12-17 09:00:00 (UTC)</div>
+</div>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  function updateSummary() {
+    var checkboxes = document.querySelectorAll(".sub-toggle");
+    var subsTotalSelected = 0;
+    var subsBad = 0;
+    var rgBad = 0, rgTotal = 0;
+    var vmBad = 0, vmTotal = 0;
+    var storageBad = 0, storageTotal = 0;
+
+    checkboxes.forEach(function (cb) {
+      var subId = cb.getAttribute("data-sub-id");
+      var section = document.querySelector(".sub-section[data-subscription-id='" + subId + "']");
+      if (!section) { return; }
+
+      if (!cb.checked) {
+        section.classList.add("hidden-sub");
+        return;
+      }
+
+      section.classList.remove("hidden-sub");
+      subsTotalSelected++;
+
+      var rgBadSub = parseInt(section.getAttribute("data-rg-no-locks") || "0");
+      var rgTotalSub = parseInt(section.getAttribute("data-rg-total") || "0");
+      var vmBadSub = parseInt(section.getAttribute("data-vm-no-backup") || "0");
+      var vmTotalSub = parseInt(section.getAttribute("data-vm-total") || "0");
+      var storageBadSub = parseInt(section.getAttribute("data-storage-risks") || "0");
+      var storageTotalSub = parseInt(section.getAttribute("data-storage-total") || "0");
+      var hasIssue = section.getAttribute("data-has-issue") === "1";
+
+      rgBad += rgBadSub;
+      rgTotal += rgTotalSub;
+      vmBad += vmBadSub;
+      vmTotal += vmTotalSub;
+      storageBad += storageBadSub;
+      storageTotal += storageTotalSub;
+
+      if (hasIssue) { subsBad++; }
+    });
+
+    function calcPerc(bad, total) {
+      if (!total || total === 0) {
+        return { bad: 0, good: 0 };
+      }
+      var badP = Math.round((bad * 100) / total);
+      return { bad: badP, good: 100 - badP };
+    }
+
+    var pSubs = calcPerc(subsBad, subsTotalSelected || 0);
+    var pRg = calcPerc(rgBad, rgTotal);
+    var pVm = calcPerc(vmBad, vmTotal);
+    var pStg = calcPerc(storageBad, storageTotal);
+
+    function setText(id, value) {
+      var el = document.getElementById(id);
+      if (el) { el.textContent = value; }
+    }
+
+    setText("summary-subs-value", subsTotalSelected);
+    setText("summary-rg-value", rgBad);
+    setText("summary-vm-value", vmBad);
+    setText("summary-storage-value", storageBad);
+
+    setText("summary-subs-bad", pSubs.bad);
+    setText("summary-subs-good", pSubs.good);
+    setText("summary-rg-bad", pRg.bad);
+    setText("summary-rg-good", pRg.good);
+    setText("summary-vm-bad", pVm.bad);
+    setText("summary-vm-good", pVm.good);
+    setText("summary-storage-bad", pStg.bad);
+    setText("summary-storage-good", pStg.good);
+  }
+
+  function tableToCsv(table) {
+    var rows = Array.from(table.querySelectorAll("tr"));
+    return rows.map(function (row) {
+      var cells = Array.from(row.querySelectorAll("th,td"));
+      return cells.map(function (cell) {
+        var text = cell.textContent || "";
+        text = text.replace(/"/g, '""');
+        return '"' + text + '"';
+      }).join(",");
+    }).join("\r\n");
+  }
+
+  function downloadCsv(csv, filename) {
+    var blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", filename);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  document.querySelectorAll(".export-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var tableId = btn.getAttribute("data-table-id");
+      var table = document.getElementById(tableId);
+      if (!table) { return; }
+      var csv = tableToCsv(table);
+      var stamp = new Date().toISOString().replace(/[:\.]/g, "-");
+      var filename = tableId + "_" + stamp + ".csv";
+      downloadCsv(csv, filename);
+    });
+  });
+
+  document.querySelectorAll(".sub-toggle").forEach(function (cb) {
+    cb.addEventListener("change", updateSummary);
+  });
+
+  var btnSelectAll = document.getElementById("btn-select-all");
+  if (btnSelectAll) {
+    btnSelectAll.addEventListener("click", function () {
+      document.querySelectorAll(".sub-toggle").forEach(function (cb) {
+        cb.checked = true;
+      });
+      updateSummary();
+    });
+  }
+
+  var btnClearAll = document.getElementById("btn-clear-all");
+  if (btnClearAll) {
+    btnClearAll.addEventListener("click", function () {
+      document.querySelectorAll(".sub-toggle").forEach(function (cb) {
+        cb.checked = false;
+      });
+      updateSummary();
+    });
+  }
+
+  updateSummary();
+});
+</script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  if (typeof Chart === 'undefined') { return; }
+
+  var donutData = [{"Category":"Governance","Count":3},{"Category":"Backup","Count":1},{"Category":"Compute","Count":2},{"Category":"Storage","Count":1},{"Category":"Network","Count":3},{"Category":"KeyVault","Count":2},{"Category":"ActivityLog","Count":1},{"Category":"Defender","Count":2},{"Category":"StoppedVMs","Count":1},{"Category":"Tagging","Count":2},{"Category":"PublicAccess","Count":4},{"Category":"PrivIdentity","Count":1}];
+  var heatMapData = [{"Subscription":"Contoso Development","Governance":1,"Backup":0,"Compute":0,"Storage":0,"Network":0,"KeyVault":0,"ActivityLog":1,"SQL":3,"Policy":0,"Defender":1,"StoppedVMs":0,"Tagging":0,"PublicAccess":1,"PrivIdentity":0},{"Subscription":"Contoso Production","Governance":2,"Backup":1,"Compute":3,"Storage":1,"Network":3,"KeyVault":2,"ActivityLog":0,"SQL":3,"Policy":1,"Defender":1,"StoppedVMs":1,"Tagging":2,"PublicAccess":2,"PrivIdentity":1}];
+  var topSubsData = [{"Name":"Contoso Production","Issues":21},{"Name":"Contoso Development","Issues":4}];
+
+  if (!Array.isArray(donutData)) { donutData = []; }
+  if (!Array.isArray(heatMapData)) { heatMapData = []; }
+  if (!Array.isArray(topSubsData)) { topSubsData = []; }
+
+  // ----- Risk donut -----
+  var donutCanvas = document.getElementById('riskDonut');
+  if (donutCanvas && donutData.length > 0) {
+    var ctxD = donutCanvas.getContext('2d');
+    new Chart(ctxD, {
+      type: 'doughnut',
+      data: {
+        labels: donutData.map(function (x) { return x.Category; }),
+        datasets: [{
+          data: donutData.map(function (x) { return x.Count; }),
+          borderWidth: 1
+        }]
+      },
+      options: {
+        plugins: {
+          legend: {
+            position: 'bottom',
+            labels: { color: '#374151', font: { size: 11 } }
+          }
+        }
+      }
+    });
+  }
+
+  // ----- Heat map (subscription vs category) -----
+  var heatCanvas = document.getElementById('heatMap');
+  if (heatCanvas && heatMapData.length > 0) {
+    var ctxH = heatCanvas.getContext('2d');
+
+    // Keep heatmap focused on risk categories (exclude SQL/Policy inventory)
+    var categories = ['Governance','Backup','Compute','Storage','Network','KeyVault','ActivityLog','PublicAccess','PrivIdentity'];
+    var subs = heatMapData.map(function (r) { return r.Subscription; });
+
+    function countToSeverity(count) {
+      if (count >= 10) return 3;
+      if (count >= 4)  return 2;
+      if (count >= 1)  return 1;
+      return 0;
+    }
+    function sevToColor(v) {
+      if (v === 3) return 'rgba(220,38,38,0.95)';
+      if (v === 2) return 'rgba(249,115,22,0.95)';
+      if (v === 1) return 'rgba(250,204,21,0.9)';
+      return 'rgba(243,244,246,1)';
+    }
+
+    var values = [];
+    heatMapData.forEach(function (row) {
+      categories.forEach(function (cat) {
+        var count = row[cat] || 0;
+        var sev = countToSeverity(count);
+        values.push({ x: cat, y: row.Subscription, v: sev, count: count });
+      });
+    });
+
+    new Chart(ctxH, {
+      type: 'matrix',
+      data: {
+        datasets: [{
+          data: values,
+          borderWidth: 1,
+          borderColor: 'rgba(209,213,219,1)',
+          width: function(ctx) {
+            var a = ctx.chart.chartArea || {};
+            return (a.right - a.left) / categories.length - 4;
+          },
+          height: function(ctx) {
+            var a = ctx.chart.chartArea || {};
+            return (a.bottom - a.top) / subs.length - 4;
+          },
+          backgroundColor: function(ctx) {
+            return sevToColor(ctx.raw.v);
+          }
+        }]
+      },
+      options: {
+        maintainAspectRatio: false,
+        scales: {
+          x: { type: 'category', labels: categories, offset: true, ticks: { color: '#4b5563', font: { size: 10 } }, grid: { display: false } },
+          y: { type: 'category', labels: subs, offset: true, ticks: { color: '#4b5563', font: { size: 10 } }, grid: { display: false } }
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              title: function(items) {
+                var r = items[0].raw;
+                return r.y + ' / ' + r.x;
+              },
+              label: function(ctx) {
+                var r = ctx.raw;
+                var count = r.count || 0;
+                if (r.v === 3) return count + ' item(s) - High';
+                if (r.v === 2) return count + ' item(s) - Medium';
+                if (r.v === 1) return count + ' item(s) - Low';
+                return 'No items';
+              }
+            }
+          }
+        }
+      }
+    });
+  }
+
+  // ----- Top 5 subscriptions bar chart -----
+  var topCanvas = document.getElementById('topSubsChart');
+  if (topCanvas && topSubsData.length > 0) {
+    var ctxT = topCanvas.getContext('2d');
+    new Chart(ctxT, {
+      type: 'bar',
+      data: {
+        labels: topSubsData.map(function (x) { return x.Name; }),
+        datasets: [{
+          data: topSubsData.map(function (x) { return x.Issues; }),
+          borderWidth: 1
+        }]
+      },
+      options: {
+        indexAxis: 'y',
+        scales: {
+          x: { ticks: { color: '#4b5563', precision: 0 }, grid: { color: 'rgba(229,231,235,1)' } },
+          y: { ticks: { color: '#4b5563' }, grid: { display: false } }
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { label: function (ctx) { return ctx.raw + ' finding(s)'; } } }
+        }
+      }
+    });
+  }
+});
+</script>
+</body></html>
