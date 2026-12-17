@@ -43,7 +43,7 @@
       ],
       "ncscNotApplicable": false,
       "mcsb": null,
-      "criterion": "Checks whether each resource group has a management lock at resource group scope.",
+      "criterion": "Checks whether each resource group has a management lock, either on the group itself or inherited from its subscription. A management lock on a single resource in the group does not count.",
       "justification": "Anyone with delete rights on a resource group without a management lock can remove the group and every resource in it with a single command.",
       "recommendation": "Add a CanNotDelete management lock to resource groups that hold production or shared resources. Decide who may remove a lock, and add the lock to the template or script that creates the group.",
       "references": [
@@ -267,7 +267,7 @@
       "ncsc": [],
       "ncscNotApplicable": false,
       "mcsb": null,
-      "criterion": "Lists storage accounts with their kind, replication setting, soft delete state and minimum TLS version, where the soft delete state is the file share setting on accounts that support file shares and the blob setting otherwise.",
+      "criterion": "Lists storage accounts with their kind, replication setting, soft delete state and minimum TLS version. The soft delete state is the file share setting on accounts that support file shares and the blob setting on other accounts.",
       "justification": "The replication setting decides whether data survives the loss of a datacentre or a region. The list shows which accounts keep copies in one datacentre only.",
       "recommendation": "For each account, check that the replication setting matches how long the business can be without the data. Use zone-redundant or geo-redundant storage where data must survive the loss of a datacentre or region.",
       "references": [
@@ -346,8 +346,8 @@
       "ncscNotApplicable": false,
       "mcsb": "BR-2",
       "criterion": "Checks the soft delete state of each storage account, which is the file share setting on accounts that support file shares and the blob setting on accounts that do not.",
-      "justification": "With soft delete on, Azure keeps a deleted blob or file share for the retention period and an administrator can restore it. With it off, the data is gone as soon as it is deleted. On accounts that support file shares the listed state is the file share setting, so it does not show whether blob soft delete is on.",
-      "recommendation": "Enable soft delete for blobs and for file shares on each listed account, with a retention period of at least seven days, which is the minimum Microsoft recommends for blobs. On accounts that support file shares, check the blob setting separately, because the listed state is the file share setting.",
+      "justification": "With soft delete on, Azure keeps a deleted blob or file share for the retention period and an administrator can restore it. With it off, the data is gone as soon as it is deleted. On accounts that support file shares the listed state is the file share setting, so it does not show whether blob soft delete is on. The state is Unknown when a soft delete read failed.",
+      "recommendation": "Enable soft delete for blobs on each listed account, and for file shares on each listed account that supports file shares, with a retention period of at least seven days, which is the minimum Microsoft recommends for blobs. On accounts that support file shares, check the blob setting separately, because the listed state is the file share setting.",
       "references": [
         "https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-overview",
         "https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-container-overview",

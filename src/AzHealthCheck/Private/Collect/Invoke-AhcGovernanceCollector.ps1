@@ -21,19 +21,32 @@ $rgTotalSub   = $rgList.Count
 
 $naBefore = $Results.NotAssessed.Count
 $allLocks = @(Invoke-AhcRead -Results $Results -CheckIds @('GOV-002') -SubscriptionId $sid -Scope 'locks' -ScriptBlock {
-    Get-AzResourceLock -AtSubscriptionLevel -ErrorAction Stop
+    Get-AzResourceLock -ErrorAction Stop
 })
 $lockReadFailed = $Results.NotAssessed.Count -gt $naBefore
 
 foreach ($rg in $rgList) {
-    $locksForRg = $allLocks | Where-Object { $_.ResourceGroupName -eq $rg.ResourceGroupName }
+    # A lock covers the group when it sits on the group itself or at subscription scope.
+    # A lock on a single resource inside the group does not count. The scope comes from the lock ID.
+    $rgPattern = '^/subscriptions/[^/]+/resourceGroups/' + [regex]::Escape($rg.ResourceGroupName) + '/providers/Microsoft\.Authorization/locks/'
+    $locksForRg = @($allLocks | Where-Object {
+        $lockScopeId = $null
+        if ($_.PSObject.Properties.Name -contains 'LockId' -and $_.LockId) { $lockScopeId = [string]$_.LockId }
+        elseif ($_.PSObject.Properties.Name -contains 'ResourceId' -and $_.ResourceId) { $lockScopeId = [string]$_.ResourceId }
+        $lockScopeId -and (
+            ($lockScopeId -match '^/subscriptions/[^/]+/providers/Microsoft\.Authorization/locks/') -or
+            ($lockScopeId -match $rgPattern))
+    })
 
-    $lockLevels = $locksForRg |
-        Where-Object { $_ -and ($_.PSObject.Properties.Name -contains 'Level') } |
-        Select-Object -ExpandProperty Level -Unique -ErrorAction SilentlyContinue
+    # The level is under Properties.level on real lock objects.
+    $lockLevels = @($locksForRg | ForEach-Object {
+        if ($_.PSObject.Properties.Name -contains 'Properties' -and $_.Properties -and
+            $_.Properties.PSObject.Properties.Name -contains 'level' -and $_.Properties.level) { [string]$_.Properties.level }
+        elseif ($_.PSObject.Properties.Name -contains 'Level' -and $_.Level) { [string]$_.Level }
+    } | Select-Object -Unique)
 
-    $lockCount = ($lockLevels | Measure-Object).Count
-    if (-not $lockLevels) { $lockLevels = 'None' }
+    $lockCount = $lockLevels.Count
+    if ($lockCount -eq 0) { $lockLevels = 'None' }
 
     # A failed lock read says nothing about locks, so no RG is listed as unlocked.
     if ($lockCount -eq 0 -and -not $lockReadFailed) {

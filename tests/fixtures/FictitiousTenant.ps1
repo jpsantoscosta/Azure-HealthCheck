@@ -28,9 +28,15 @@ function New-AhcFixtureData {
             [pscustomobject]@{ ResourceGroupName = 'rg-shared';    Location = $loc; Tags = $null;                                         ResourceId = (& $rgId $a 'rg-shared') }
         )
         Locks = @(
+            # Real Az shape: the level is under Properties and LockId equals ResourceId. The top-level
+            # Level stays because the legacy script reads it.
             [pscustomobject]@{
-                Name = 'lock-delete'; Level = 'CanNotDelete'; ResourceGroupName = 'rg-prod-app'
-                ResourceId = (& $resId $a 'rg-prod-app' 'Microsoft.Authorization' 'locks' 'lock-delete')
+                Name = 'lock-delete'; ResourceGroupName = 'rg-prod-app'
+                ResourceId = (& $resId $a 'rg-prod-app' 'Microsoft.Authorization/locks' 'lock-delete')
+                LockId = (& $resId $a 'rg-prod-app' 'Microsoft.Authorization/locks' 'lock-delete')
+                ResourceName = 'rg-prod-app'; ResourceType = 'Microsoft.Resources/resourceGroups'
+                Properties = [pscustomobject]@{ level = 'CanNotDelete' }
+                Level = 'CanNotDelete'
             }
         )
         Vms = @(

@@ -7,7 +7,18 @@ function global:Connect-AzAccount { [CmdletBinding()] param() throw 'Connect-AzA
 function global:Get-AzSubscription { [CmdletBinding()] param($TenantId) throw 'Get-AzSubscription stub called without a mock' }
 function global:Set-AzContext { [CmdletBinding()] param($SubscriptionId) throw 'Set-AzContext stub called without a mock' }
 function global:Get-AzResourceGroup { [CmdletBinding()] param() throw 'Get-AzResourceGroup stub called without a mock' }
-function global:Get-AzResourceLock { [CmdletBinding()] param([switch]$AtSubscriptionLevel) throw 'Get-AzResourceLock stub called without a mock' }
+# The real Az.Resources parameters. -AtSubscriptionLevel is not one of them: it exists here only so the
+# legacy characterisation test can run the unchanged legacy script. The module must never pass it
+# (tests/AzParameters.Tests.ps1 enforces this).
+function global:Get-AzResourceLock {
+    [CmdletBinding()]
+    param(
+        [string]$LockName, [string]$ResourceGroupName, [string]$ResourceName, [string]$ResourceType,
+        [string]$Scope, [string]$LockId, [switch]$AtScope, [string]$ApiVersion, [switch]$Pre,
+        [switch]$AtSubscriptionLevel
+    )
+    throw 'Get-AzResourceLock stub called without a mock'
+}
 function global:Get-AzVM { [CmdletBinding()] param([switch]$Status) throw 'Get-AzVM stub called without a mock' }
 function global:Get-AzRecoveryServicesVault { [CmdletBinding()] param() throw 'Get-AzRecoveryServicesVault stub called without a mock' }
 function global:Get-AzRecoveryServicesBackupItem { [CmdletBinding()] param($VaultId, $BackupManagementType, $WorkloadType) throw 'Get-AzRecoveryServicesBackupItem stub called without a mock' }
