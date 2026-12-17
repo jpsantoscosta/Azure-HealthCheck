@@ -22,3 +22,18 @@ Describe 'AzHealthCheck module' {
         (Get-Command -Module AzHealthCheck).Name | Should -Be @('Invoke-AzHealthCheck')
     }
 }
+
+Describe 'AzHealthCheck module with a single subscription that has issues' {
+    BeforeAll {
+        . $PSScriptRoot/helpers/AzStubs.ps1
+        . $PSScriptRoot/fixtures/FictitiousTenant.ps1
+        Import-Module "$PSScriptRoot/../src/AzHealthCheck/AzHealthCheck.psd1" -Force
+        Register-AhcFictitiousTenant -ModuleName AzHealthCheck -Variant SingleSub
+        Mock Write-Host { } -ModuleName AzHealthCheck
+        $script:Html = Get-Content (Invoke-AzHealthCheck -OutputPath (Join-Path $TestDrive 'single')).HtmlPath -Raw
+    }
+    It 'reports the one subscription as affected and none as healthy' {
+        $script:Html | Should -Match "id='summary-subs-bad'>100<"
+        $script:Html | Should -Match "id='summary-subs-good'>0<"
+    }
+}

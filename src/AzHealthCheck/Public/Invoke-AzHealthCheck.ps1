@@ -996,7 +996,7 @@ $totalRgNoLocks       = ($govResults | Measure-Object).Count
 $totalVmNoBackup      = ($vmResults | Measure-Object).Count
 $totalStorageRisks    = ($storageResults | Where-Object { $_.RiskCategory -ne 'None' } | Measure-Object).Count
 
-$subsWithIssues = ($subStats | Where-Object HasIssue).Count
+$subsWithIssues = @($subStats | Where-Object HasIssue).Count
 $subBadGlobal   = $subsWithIssues
 $subGoodGlobal  = $totalSubs - $subsWithIssues
 
