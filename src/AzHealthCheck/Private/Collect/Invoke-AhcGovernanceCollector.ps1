@@ -77,7 +77,7 @@ foreach ($rg in $rgList) {
     $missingRgTags = @()
     if ($RequiredTags.Count -gt 0) {
         foreach ($tagName in $RequiredTags) {
-            if (-not $rg.Tags -or -not $rg.Tags.ContainsKey($tagName)) {
+            if (-not (Test-AhcTagName -Tags $rg.Tags -Name $tagName)) {
                 $missingRgTags += $tagName
             }
         }

@@ -18,14 +18,19 @@ function New-AhcFixtureData {
     # Called as (sub, rg, 'Provider/type', name) or (sub, rg, 'Provider', 'type', name): the last form used to lose the name.
     $resId  = { param($s, $rg, $type, $name, $leaf) if ($leaf) { "/subscriptions/$s/resourceGroups/$rg/providers/$type/$name/$leaf" } else { "/subscriptions/$s/resourceGroups/$rg/providers/$type/$name" } }
 
+    # Tag collections as Az returns them: a resource group's Tags is a .NET Hashtable and a VM's Tags
+    # is a Dictionary[string,string]. Both compare keys with case, unlike a PowerShell @{} literal.
+    $rgTags = { param([hashtable]$h) $t = New-Object System.Collections.Hashtable; foreach ($k in $h.Keys) { $t[$k] = $h[$k] }; , $t }
+    $vmTags = { param([hashtable]$h) $t = New-Object 'System.Collections.Generic.Dictionary[string,string]'; foreach ($k in $h.Keys) { $t[$k] = $h[$k] }; , $t }
+
     # ---- Subscription A ----
     $vmAppId    = & $resId $a 'rg-prod-app'  'Microsoft.Compute' 'virtualMachines' 'vm-app01'
     $vmLegacyId = & $resId $a 'rg-prod-data' 'Microsoft.Compute' 'virtualMachines' 'vm-legacy01'
 
     $dataA = @{
         ResourceGroups = @(
-            [pscustomobject]@{ ResourceGroupName = 'rg-prod-app';  Location = $loc; Tags = @{ Environment = 'Production'; Owner = 'ops' }; ResourceId = (& $rgId $a 'rg-prod-app') }
-            [pscustomobject]@{ ResourceGroupName = 'rg-prod-data'; Location = $loc; Tags = @{ Environment = 'Production' };               ResourceId = (& $rgId $a 'rg-prod-data') }
+            [pscustomobject]@{ ResourceGroupName = 'rg-prod-app';  Location = $loc; Tags = (& $rgTags @{ Environment = 'Production'; Owner = 'ops' }); ResourceId = (& $rgId $a 'rg-prod-app') }
+            [pscustomobject]@{ ResourceGroupName = 'rg-prod-data'; Location = $loc; Tags = (& $rgTags @{ Environment = 'Production' });               ResourceId = (& $rgId $a 'rg-prod-data') }
             [pscustomobject]@{ ResourceGroupName = 'rg-shared';    Location = $loc; Tags = $null;                                         ResourceId = (& $rgId $a 'rg-shared') }
         )
         Locks = @(
@@ -42,7 +47,7 @@ function New-AhcFixtureData {
         Vms = @(
             [pscustomobject]@{
                 Name = 'vm-app01'; ResourceGroupName = 'rg-prod-app'; Location = $loc; Id = $vmAppId
-                PowerState = 'VM running'; Tags = @{ Environment = 'Production'; Owner = 'ops' }
+                PowerState = 'VM running'; Tags = (& $vmTags @{ Environment = 'Production'; Owner = 'ops' })
                 StorageProfile = [pscustomobject]@{
                     OSDisk    = [pscustomobject]@{ ManagedDisk = [pscustomobject]@{ StorageAccountType = 'Premium_LRS' }; Vhd = $null }
                     DataDisks = @()
@@ -217,7 +222,7 @@ function New-AhcFixtureData {
     }
     $dataB = @{
         ResourceGroups = @(
-            [pscustomobject]@{ ResourceGroupName = $devRgName; Location = $loc; Tags = @{ Environment = $devEnv }; ResourceId = (& $rgId $b $devRgName) }
+            [pscustomobject]@{ ResourceGroupName = $devRgName; Location = $loc; Tags = (& $rgTags @{ Environment = $devEnv }); ResourceId = (& $rgId $b $devRgName) }
         )
         Locks             = @()
         Vms               = @()

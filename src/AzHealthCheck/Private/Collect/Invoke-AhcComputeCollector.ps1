@@ -115,7 +115,7 @@ foreach ($vm in $vmList) {
     $missingVmTags = @()
     if ($RequiredTags.Count -gt 0) {
         foreach ($tagName in $RequiredTags) {
-            if (-not $vm.Tags -or -not $vm.Tags.ContainsKey($tagName)) {
+            if (-not (Test-AhcTagName -Tags $vm.Tags -Name $tagName)) {
                 $missingVmTags += $tagName
             }
         }

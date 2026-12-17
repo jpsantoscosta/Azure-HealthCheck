@@ -119,6 +119,17 @@ function Get-KvObjectExpiryUtc {
 }
 
 #=============================
+# Helper: tag name lookup without regard to case
+#=============================
+function Test-TagName {
+    param([object]$Tags, [string]$Name)
+    # Azure tag names are case-insensitive; the Az tag collections compare keys with case.
+    if ($null -eq $Tags) { return $false }
+    foreach ($key in @($Tags.Keys)) { if ([string]$key -ieq $Name) { return $true } }
+    return $false
+}
+
+#=============================
 # Helper: safe HTML encoding (XSS mitigation)
 #=============================
 function ConvertTo-PlainString {
@@ -479,7 +490,7 @@ foreach ($sub in $subscriptions) {
         $missingRgTags = @()
         if ($RequiredTags.Count -gt 0) {
             foreach ($tagName in $RequiredTags) {
-                if (-not $rg.Tags -or -not $rg.Tags.ContainsKey($tagName)) {
+                if (-not (Test-TagName -Tags $rg.Tags -Name $tagName)) {
                     $missingRgTags += $tagName
                 }
             }
@@ -573,7 +584,7 @@ foreach ($sub in $subscriptions) {
         $missingVmTags = @()
         if ($RequiredTags.Count -gt 0) {
             foreach ($tagName in $RequiredTags) {
-                if (-not $vm.Tags -or -not $vm.Tags.ContainsKey($tagName)) {
+                if (-not (Test-TagName -Tags $vm.Tags -Name $tagName)) {
                     $missingVmTags += $tagName
                 }
             }
