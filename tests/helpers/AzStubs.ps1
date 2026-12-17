@@ -28,7 +28,7 @@ function global:Get-AzPublicIpAddress { [CmdletBinding()] param() throw 'Get-AzP
 function global:Get-AzStorageAccount { [CmdletBinding()] param() throw 'Get-AzStorageAccount stub called without a mock' }
 function global:Get-AzStorageBlobServiceProperty { [CmdletBinding()] param($ResourceGroupName, $AccountName) throw 'Get-AzStorageBlobServiceProperty stub called without a mock' }
 function global:Get-AzStorageFileServiceProperty { [CmdletBinding()] param($ResourceGroupName, $AccountName) throw 'Get-AzStorageFileServiceProperty stub called without a mock' }
-function global:Get-AzKeyVault { [CmdletBinding()] param() throw 'Get-AzKeyVault stub called without a mock' }
+function global:Get-AzKeyVault { [CmdletBinding()] param([string]$VaultName, [string]$ResourceGroupName) throw 'Get-AzKeyVault stub called without a mock' }
 function global:Get-AzKeyVaultSecret { [CmdletBinding()] param($VaultName) throw 'Get-AzKeyVaultSecret stub called without a mock' }
 function global:Get-AzKeyVaultCertificate { [CmdletBinding()] param($VaultName) throw 'Get-AzKeyVaultCertificate stub called without a mock' }
 function global:Get-AzKeyVaultKey { [CmdletBinding()] param($VaultName) throw 'Get-AzKeyVaultKey stub called without a mock' }

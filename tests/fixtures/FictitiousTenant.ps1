@@ -29,15 +29,14 @@ function New-AhcFixtureData {
             [pscustomobject]@{ ResourceGroupName = 'rg-shared';    Location = $loc; Tags = $null;                                         ResourceId = (& $rgId $a 'rg-shared') }
         )
         Locks = @(
-            # Real Az shape: the level is under Properties and LockId equals ResourceId. The top-level
-            # Level stays because the legacy script reads it.
+            # Real Az shape: the level is under Properties and LockId equals ResourceId. There is no
+            # top-level Level; the legacy script reads Properties.level first.
             [pscustomobject]@{
                 Name = 'lock-delete'; ResourceGroupName = 'rg-prod-app'
                 ResourceId = (& $resId $a 'rg-prod-app' 'Microsoft.Authorization/locks' 'lock-delete')
                 LockId = (& $resId $a 'rg-prod-app' 'Microsoft.Authorization/locks' 'lock-delete')
                 ResourceName = 'rg-prod-app'; ResourceType = 'Microsoft.Resources/resourceGroups'
                 Properties = [pscustomobject]@{ level = 'CanNotDelete' }
-                Level = 'CanNotDelete'
             }
         )
         Vms = @(
@@ -108,23 +107,30 @@ function New-AhcFixtureData {
             }
         )
         SoftDelete = @{ stprodapp01 = $true; stlegacy01 = $false }
+        # Real Az shape: the vault list returns identity items without the protection flags; the
+        # flags come from Get-AzKeyVault -VaultName -ResourceGroupName (KvDetails).
         KeyVaults = @(
-            [pscustomobject]@{ VaultName = 'kv-prod-app'; ResourceGroupName = 'rg-prod-app';  Location = $loc; EnableSoftDelete = $true; EnablePurgeProtection = $true;  ResourceId = (& $resId $a 'rg-prod-app'  'Microsoft.KeyVault' 'vaults' 'kv-prod-app') }
-            [pscustomobject]@{ VaultName = 'kv-legacy';   ResourceGroupName = 'rg-prod-data'; Location = $loc; EnableSoftDelete = $true; EnablePurgeProtection = $false; ResourceId = (& $resId $a 'rg-prod-data' 'Microsoft.KeyVault' 'vaults' 'kv-legacy') }
+            [pscustomobject]@{ VaultName = 'kv-prod-app'; ResourceGroupName = 'rg-prod-app';  Location = $loc; ResourceId = (& $resId $a 'rg-prod-app'  'Microsoft.KeyVault' 'vaults' 'kv-prod-app') }
+            [pscustomobject]@{ VaultName = 'kv-legacy';   ResourceGroupName = 'rg-prod-data'; Location = $loc; ResourceId = (& $resId $a 'rg-prod-data' 'Microsoft.KeyVault' 'vaults' 'kv-legacy') }
         )
+        KvDetails = @{
+            'kv-prod-app' = [pscustomobject]@{ VaultName = 'kv-prod-app'; ResourceGroupName = 'rg-prod-app';  Location = $loc; EnableSoftDelete = $true; EnablePurgeProtection = $true;  ResourceId = (& $resId $a 'rg-prod-app'  'Microsoft.KeyVault' 'vaults' 'kv-prod-app') }
+            'kv-legacy'   = [pscustomobject]@{ VaultName = 'kv-legacy';   ResourceGroupName = 'rg-prod-data'; Location = $loc; EnableSoftDelete = $true; EnablePurgeProtection = $false; ResourceId = (& $resId $a 'rg-prod-data' 'Microsoft.KeyVault' 'vaults' 'kv-legacy') }
+        }
+        # Real Az shape: the list items carry the expiry date in a top-level Expires (UTC), with no Attributes.
         KvSecrets = @{
             'kv-prod-app' = @(
-                [pscustomobject]@{ Name = 'sql-conn'; Id = 'https://kv-prod-app.vault.azure.net/secrets/sql-conn'; Attributes = [pscustomobject]@{ Expires = [datetime]::new(2027,1,16,0,0,0) } }
+                [pscustomobject]@{ Name = 'sql-conn'; Id = 'https://kv-prod-app.vault.azure.net/secrets/sql-conn'; Expires = [datetime]::new(2027,1,16,0,0,0,[System.DateTimeKind]::Utc) }
             )
         }
         KvCerts = @{
             'kv-prod-app' = @(
-                [pscustomobject]@{ Name = 'web-tls'; Id = 'https://kv-prod-app.vault.azure.net/certificates/web-tls'; Attributes = [pscustomobject]@{ Expires = [datetime]::new(2027,7,5,0,0,0) } }
+                [pscustomobject]@{ Name = 'web-tls'; Id = 'https://kv-prod-app.vault.azure.net/certificates/web-tls'; Expires = [datetime]::new(2027,7,5,0,0,0,[System.DateTimeKind]::Utc) }
             )
         }
         KvKeys = @{
             'kv-prod-app' = @(
-                [pscustomobject]@{ Name = 'cmk'; Id = 'https://kv-prod-app.vault.azure.net/keys/cmk'; Attributes = [pscustomobject]@{ Expires = $null } }
+                [pscustomobject]@{ Name = 'cmk'; Id = 'https://kv-prod-app.vault.azure.net/keys/cmk'; Expires = $null }
             )
         }
         VNets = @(
@@ -146,8 +152,9 @@ function New-AhcFixtureData {
                 Name = 'nsg-app'; ResourceGroupName = 'rg-prod-app'; Location = $loc
                 Id = (& $resId $a 'rg-prod-app' 'Microsoft.Network' 'networkSecurityGroups' 'nsg-app')
                 SecurityRules = @(
-                    [pscustomobject]@{ Name = 'AllowRdpInternet'; Direction = 'Inbound'; Access = 'Allow'; SourceAddressPrefix = '*';          SourceAddressPrefixes = @(); DestinationPortRange = '3389'; DestinationPortRanges = @(); Priority = 100 }
-                    [pscustomobject]@{ Name = 'AllowHttpsVnet';   Direction = 'Inbound'; Access = 'Allow'; SourceAddressPrefix = '10.0.0.0/8'; SourceAddressPrefixes = @(); DestinationPortRange = '443';  DestinationPortRanges = @(); Priority = 200 }
+                    # Real Az shape: SourceAddressPrefix and DestinationPortRange are lists that hold every prefix and port.
+                    [pscustomobject]@{ Name = 'AllowRdpInternet'; Direction = 'Inbound'; Access = 'Allow'; SourceAddressPrefix = @('*');          DestinationPortRange = @('3389'); Priority = 100 }
+                    [pscustomobject]@{ Name = 'AllowHttpsVnet';   Direction = 'Inbound'; Access = 'Allow'; SourceAddressPrefix = @('10.0.0.0/8'); DestinationPortRange = @('443');  Priority = 200 }
                 )
             }
         )
@@ -166,6 +173,16 @@ function New-AhcFixtureData {
                     Properties = [pscustomobject]@{ publicNetworkAccess = 'Enabled' }
                 }
             )
+            # The site resource holds the app's public network access (properties.publicNetworkAccess);
+            # Get-AzWebApp does not return it. The ID casing differs from the web app's on purpose: Azure
+            # does not guarantee the same casing, so the collectors match IDs case-insensitively.
+            'Microsoft.Web/sites' = @(
+                [pscustomobject]@{
+                    Name = 'app-prod-web'; ResourceGroupName = 'rg-prod-app'; Location = $loc; ResourceType = 'Microsoft.Web/sites'
+                    ResourceId = (& $resId $a 'rg-prod-app' 'microsoft.web' 'sites' 'app-prod-web')
+                    Properties = [pscustomobject]@{ publicNetworkAccess = $null }
+                }
+            )
         }
         PolicyAssignments = @(
             [pscustomobject]@{
@@ -180,7 +197,7 @@ function New-AhcFixtureData {
         )
         WebApps = @(
             [pscustomobject]@{
-                Name = 'app-prod-web'; ResourceGroup = 'rg-prod-app'; Location = $loc; Kind = 'app'; PublicNetworkAccess = $null
+                Name = 'app-prod-web'; ResourceGroup = 'rg-prod-app'; Location = $loc; Kind = 'app'
                 Id = (& $resId $a 'rg-prod-app' 'Microsoft.Web' 'sites' 'app-prod-web')
             }
         )
@@ -212,6 +229,7 @@ function New-AhcFixtureData {
         StorageAccounts   = @()
         SoftDelete        = @{}
         KeyVaults         = @()
+        KvDetails         = @{}
         KvSecrets         = @{}
         KvCerts           = @{}
         KvKeys            = @{}
@@ -236,7 +254,6 @@ function New-AhcFixtureData {
             Name = 'lk-pricing'; ResourceId = $pricingLockId; LockId = $pricingLockId
             ResourceType = 'Microsoft.Security/pricings'
             Properties = [pscustomobject]@{ level = 'CanNotDelete' }
-            Level = 'CanNotDelete'
         }
     }
 
@@ -319,7 +336,16 @@ function Register-AhcFictitiousTenant {
         $on = $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].SoftDelete[$AccountName]
         [pscustomobject]@{ ShareDeleteRetentionPolicy = [pscustomobject]@{ Enabled = [bool]$on } }
     } @m
-    Mock Get-AzKeyVault { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].KeyVaults } @m
+    Mock Get-AzKeyVault {
+        $kvData = $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId]
+        if ($VaultName) {
+            if ($global:AhcFixtureData.Variants -contains 'KvDetailDenied' -and $VaultName -eq 'kv-legacy') {
+                throw 'Forbidden: the client does not have authorization to perform action Microsoft.KeyVault/vaults/read on kv-legacy'
+            }
+            $kvData.KvDetails[$VaultName]
+        }
+        else { $kvData.KeyVaults }
+    } @m
     Mock Get-AzKeyVaultSecret {
         if ($global:AhcFixtureData.Variants -contains 'SecretsDenied' -and $VaultName -eq 'kv-prod-app') {
             throw 'Forbidden: the user, group or application does not have secrets list permission on key vault kv-prod-app'
@@ -332,7 +358,12 @@ function Register-AhcFictitiousTenant {
     Mock Get-AzNetworkInterface { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].Nics } @m
     Mock Get-AzNetworkSecurityGroup { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].Nsgs } @m
     Mock Get-AzDiagnosticSetting { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].DiagSettings } @m
-    Mock Get-AzResource { foreach ($o in @($global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].Resources[$ResourceType])) { if ($null -ne $o) { $o } } } @m
+    Mock Get-AzResource {
+        if ($global:AhcFixtureData.Variants -contains 'SiteAccessDenied' -and $ResourceType -eq 'Microsoft.Web/sites' -and $global:AhcFixtureSubscriptionId -like 'aaaaaaaa*') {
+            throw 'AuthorizationFailed: the client does not have authorization to perform action Microsoft.Web/sites/read'
+        }
+        foreach ($o in @($global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].Resources[$ResourceType])) { if ($null -ne $o) { $o } }
+    } @m
     Mock Get-AzPolicyAssignment { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].PolicyAssignments } @m
     Mock Get-AzSecurityPricing { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].Defender } @m
     Mock Get-AzWebApp {

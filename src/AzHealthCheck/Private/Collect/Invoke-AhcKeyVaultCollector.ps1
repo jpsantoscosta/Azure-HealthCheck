@@ -16,24 +16,38 @@ $sname = $Subscription.Name
 $kvList = @(Invoke-AhcRead -Results $Results -CheckIds @('SEC-001', 'SEC-002') -SubscriptionId $sid -Scope 'vaults' -ScriptBlock {
     Get-AzKeyVault -ErrorAction Stop
 })
-if ($kvList.Count -gt 0) { Add-AhcEvaluated -Results $Results -CheckId 'SEC-001' -Count $kvList.Count }
-$now    = Get-Date
+# Compare in UTC: Key Vault dates are UTC, and Get-Date is local.
+$now    = (Get-Date).ToUniversalTime()
 $limit  = $now.AddDays(90)
 
 foreach ($kv in $kvList) {
-    $softDelete = $false
-    $purgeProt  = $false
-
-    if ($kv.PSObject.Properties.Name -contains 'EnableSoftDelete') {
-        $softDelete = [bool]$kv.EnableSoftDelete
-    } elseif ($kv.PSObject.Properties.Name -contains 'SoftDeleteEnabled') {
-        $softDelete = [bool]$kv.SoftDeleteEnabled
+    # The vault list returns identity items without the protection flags, so read each vault.
+    # A vault whose read fails shows the flags as Unknown and is not evaluated for SEC-001.
+    $kvDetail = Invoke-AhcRead -Results $Results -CheckIds @('SEC-001') -SubscriptionId $sid -Scope ([string]$kv.VaultName) -ScriptBlock {
+        $ahcVault = Get-AzKeyVault -VaultName $kv.VaultName -ResourceGroupName $kv.ResourceGroupName -ErrorAction Stop
+        if (-not $ahcVault) { throw "Get-AzKeyVault returned nothing for vault '$($kv.VaultName)'." }
+        $ahcVault
     }
 
-    if ($kv.PSObject.Properties.Name -contains 'EnablePurgeProtection') {
-        $purgeProt = [bool]$kv.EnablePurgeProtection
-    } elseif ($kv.PSObject.Properties.Name -contains 'PurgeProtectionEnabled') {
-        $purgeProt = [bool]$kv.PurgeProtectionEnabled
+    $softDelete = 'Unknown'
+    $purgeProt  = 'Unknown'
+
+    if ($kvDetail) {
+        Add-AhcEvaluated -Results $Results -CheckId 'SEC-001' -Count 1
+        $softDelete = $false
+        $purgeProt  = $false
+
+        if ($kvDetail.PSObject.Properties.Name -contains 'EnableSoftDelete') {
+            $softDelete = [bool]$kvDetail.EnableSoftDelete
+        } elseif ($kvDetail.PSObject.Properties.Name -contains 'SoftDeleteEnabled') {
+            $softDelete = [bool]$kvDetail.SoftDeleteEnabled
+        }
+
+        if ($kvDetail.PSObject.Properties.Name -contains 'EnablePurgeProtection') {
+            $purgeProt = [bool]$kvDetail.EnablePurgeProtection
+        } elseif ($kvDetail.PSObject.Properties.Name -contains 'PurgeProtectionEnabled') {
+            $purgeProt = [bool]$kvDetail.PurgeProtectionEnabled
+        }
     }
 
     $Results.Rows.Kv.Add([pscustomobject]@{
@@ -52,7 +66,7 @@ foreach ($kv in $kvList) {
         Get-AzKeyVaultSecret -VaultName $kv.VaultName -ErrorAction Stop
     })
     foreach ($sec in $secrets) {
-        $exp = $sec.Attributes.Expires
+        $exp = Get-AhcExpiryUtc -Item $sec
         if ($exp -and $exp -gt $now -and $exp -le $limit) {
             $days = [math]::Round(($exp - $now).TotalDays)
             $Results.Rows.KvExpiry.Add([pscustomobject]@{
@@ -73,7 +87,7 @@ foreach ($kv in $kvList) {
         Get-AzKeyVaultCertificate -VaultName $kv.VaultName -ErrorAction Stop
     })
     foreach ($cert in $certs) {
-        $exp = $cert.Attributes.Expires
+        $exp = Get-AhcExpiryUtc -Item $cert
         if ($exp -and $exp -gt $now -and $exp -le $limit) {
             $days = [math]::Round(($exp - $now).TotalDays)
             $Results.Rows.KvExpiry.Add([pscustomobject]@{
@@ -94,7 +108,7 @@ foreach ($kv in $kvList) {
         Get-AzKeyVaultKey -VaultName $kv.VaultName -ErrorAction Stop
     })
     foreach ($key in $keys) {
-        $exp = $key.Attributes.Expires
+        $exp = Get-AhcExpiryUtc -Item $key
         if ($exp -and $exp -gt $now -and $exp -le $limit) {
             $days = [math]::Round(($exp - $now).TotalDays)
             $Results.Rows.KvExpiry.Add([pscustomobject]@{

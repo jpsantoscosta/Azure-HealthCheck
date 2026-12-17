@@ -43,12 +43,39 @@ $webApps = @(Invoke-AhcRead -Results $Results -CheckIds @('SEC-004') -Subscripti
     Get-AzWebApp -ErrorAction Stop
 })
 
-if ($webApps.Count -gt 0) { Add-AhcEvaluated -Results $Results -CheckId 'SEC-004' -Count $webApps.Count }
-foreach ($app in @($webApps)) {
-    $pna = $null
-    try { $pna = $app.PublicNetworkAccess } catch { }
+# Get-AzWebApp does not return the app's public network access. The site resource holds it in
+# properties.publicNetworkAccess, so read the sites once and match them to the apps by resource ID.
+# If that read fails, SEC-004 is not assessed for the subscription and no app is listed.
+$siteAccess   = @{}
+$siteReadFailed = $false
+if ($webApps.Count -gt 0) {
+    $naBeforeSites = $Results.NotAssessed.Count
+    $sites = @(Invoke-AhcRead -Results $Results -CheckIds @('SEC-004') -SubscriptionId $sid -Scope 'Microsoft.Web/sites' -ScriptBlock {
+        Get-AzResource -ResourceType 'Microsoft.Web/sites' -ExpandProperties -ErrorAction Stop
+    })
+    $siteReadFailed = $Results.NotAssessed.Count -gt $naBeforeSites
+    foreach ($site in $sites) {
+        if (-not $site -or -not $site.ResourceId) { continue }
+        $sitePna = $null
+        if ($site.Properties -and $site.Properties.PSObject.Properties.Name -contains 'publicNetworkAccess') { $sitePna = $site.Properties.publicNetworkAccess }
+        $siteAccess[([string]$site.ResourceId).ToLowerInvariant()] = $sitePna
+    }
+}
+if ($siteReadFailed) { $webApps = @() }
 
-    # Flag if NOT explicitly disabled (default = publicly accessible)
+foreach ($app in @($webApps)) {
+    $appKey = ([string]$app.Id).ToLowerInvariant()
+    if (-not $app.Id -or -not $siteAccess.ContainsKey($appKey)) {
+        # The setting was not read, so the app is neither passed nor listed.
+        Add-AhcNotAssessed -Results $Results -CheckIds @('SEC-004') -SubscriptionId $sid -Scope ([string]$app.Name) `
+            -Reason 'The site resource for this app was not returned, so its public network access could not be read.'
+        continue
+    }
+    Add-AhcEvaluated -Results $Results -CheckId 'SEC-004' -Count 1
+    $pna = $siteAccess[$appKey]
+
+    # Flag if NOT explicitly disabled. An unset value is listed as Enabled (default): Azure then allows
+    # public access unless the app has a private endpoint.
     if ($pna -ne 'Disabled') {
         $Results.Rows.PublicAppService.Add([pscustomobject]@{
             SubscriptionId       = $sid

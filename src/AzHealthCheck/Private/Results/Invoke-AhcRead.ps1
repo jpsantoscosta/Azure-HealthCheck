@@ -30,12 +30,7 @@ catch {
     $ahcFirst = $ahcFirst.Trim()
     if ($ahcFirst.Length -gt 300) { $ahcFirst = $ahcFirst.Substring(0, 300) }
 
-    $Results.NotAssessed.Add([pscustomobject]@{
-        CheckIds       = @($CheckIds)
-        SubscriptionId = $SubscriptionId
-        Scope          = $Scope
-        Reason         = $ahcFirst
-    })
+    Add-AhcNotAssessed -Results $Results -CheckIds $CheckIds -SubscriptionId $SubscriptionId -Scope $Scope -Reason $ahcFirst
     # Emit nothing: the caller sees $null, and @() around the call gives an empty array.
     return
 }

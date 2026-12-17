@@ -104,6 +104,21 @@ function Write-Info {
 }
 
 #=============================
+# Helper: expiry date of a Key Vault secret, certificate or key, in UTC
+#=============================
+function Get-KvObjectExpiryUtc {
+    param([object]$Item)
+    # The list cmdlets return the date in a top-level Expires property; older objects carried it under Attributes.
+    $exp = $Item.Expires
+    if (-not $exp -and $Item.Attributes) { $exp = $Item.Attributes.Expires }
+    if (-not $exp) { return $null }
+    if ($exp -is [System.DateTimeOffset]) { return $exp.UtcDateTime }
+    $exp = [datetime]$exp
+    if ($exp.Kind -eq [System.DateTimeKind]::Unspecified) { return [datetime]::SpecifyKind($exp, [System.DateTimeKind]::Utc) }
+    return $exp.ToUniversalTime()
+}
+
+#=============================
 # Helper: safe HTML encoding (XSS mitigation)
 #=============================
 function ConvertTo-PlainString {
@@ -799,23 +814,37 @@ foreach ($sub in $subscriptions) {
     # Key Vault - config & expiring objects
     #-------------------------
     $kvList = Get-AzKeyVault -ErrorAction SilentlyContinue
-    $now    = Get-Date
+    $now    = (Get-Date).ToUniversalTime()
     $limit  = $now.AddDays(90)
 
     foreach ($kv in $kvList) {
-        $softDelete = $false
-        $purgeProt  = $false
-
-        if ($kv.PSObject.Properties.Name -contains 'EnableSoftDelete') {
-            $softDelete = [bool]$kv.EnableSoftDelete
-        } elseif ($kv.PSObject.Properties.Name -contains 'SoftDeleteEnabled') {
-            $softDelete = [bool]$kv.SoftDeleteEnabled
+        # The vault list returns summary items without the protection flags, so read each vault itself.
+        # If that read fails, the flags are reported as Unknown, never as disabled.
+        $kvDetail = $null
+        try {
+            $kvDetail = Get-AzKeyVault -VaultName $kv.VaultName -ResourceGroupName $kv.ResourceGroupName -ErrorAction Stop
+        } catch {
+            Write-Warning "Could not read Key Vault '$($kv.VaultName)': $($_.Exception.Message)"
         }
 
-        if ($kv.PSObject.Properties.Name -contains 'EnablePurgeProtection') {
-            $purgeProt = [bool]$kv.EnablePurgeProtection
-        } elseif ($kv.PSObject.Properties.Name -contains 'PurgeProtectionEnabled') {
-            $purgeProt = [bool]$kv.PurgeProtectionEnabled
+        $softDelete = 'Unknown'
+        $purgeProt  = 'Unknown'
+
+        if ($kvDetail) {
+            $softDelete = $false
+            $purgeProt  = $false
+
+            if ($kvDetail.PSObject.Properties.Name -contains 'EnableSoftDelete') {
+                $softDelete = [bool]$kvDetail.EnableSoftDelete
+            } elseif ($kvDetail.PSObject.Properties.Name -contains 'SoftDeleteEnabled') {
+                $softDelete = [bool]$kvDetail.SoftDeleteEnabled
+            }
+
+            if ($kvDetail.PSObject.Properties.Name -contains 'EnablePurgeProtection') {
+                $purgeProt = [bool]$kvDetail.EnablePurgeProtection
+            } elseif ($kvDetail.PSObject.Properties.Name -contains 'PurgeProtectionEnabled') {
+                $purgeProt = [bool]$kvDetail.PurgeProtectionEnabled
+            }
         }
 
         $kvResults += [pscustomobject]@{
@@ -830,7 +859,7 @@ foreach ($sub in $subscriptions) {
 
         try { $secrets = Get-AzKeyVaultSecret -VaultName $kv.VaultName -ErrorAction Stop } catch { $secrets = @() }
         foreach ($sec in $secrets) {
-            $exp = $sec.Attributes.Expires
+            $exp = Get-KvObjectExpiryUtc -Item $sec
             if ($exp -and $exp -gt $now -and $exp -le $limit) {
                 $days = [math]::Round(($exp - $now).TotalDays)
                 $kvExpiryResults += [pscustomobject]@{
@@ -848,7 +877,7 @@ foreach ($sub in $subscriptions) {
 
         try { $certs = Get-AzKeyVaultCertificate -VaultName $kv.VaultName -ErrorAction Stop } catch { $certs = @() }
         foreach ($cert in $certs) {
-            $exp = $cert.Attributes.Expires
+            $exp = Get-KvObjectExpiryUtc -Item $cert
             if ($exp -and $exp -gt $now -and $exp -le $limit) {
                 $days = [math]::Round(($exp - $now).TotalDays)
                 $kvExpiryResults += [pscustomobject]@{
@@ -866,7 +895,7 @@ foreach ($sub in $subscriptions) {
 
         try { $keys = Get-AzKeyVaultKey -VaultName $kv.VaultName -ErrorAction Stop } catch { $keys = @() }
         foreach ($key in $keys) {
-            $exp = $key.Attributes.Expires
+            $exp = Get-KvObjectExpiryUtc -Item $key
             if ($exp -and $exp -gt $now -and $exp -le $limit) {
                 $days = [math]::Round(($exp - $now).TotalDays)
                 $kvExpiryResults += [pscustomobject]@{
@@ -1099,10 +1128,34 @@ foreach ($sub in $subscriptions) {
     #-------------------------
     $webApps = @()
     try { $webApps = Get-AzWebApp -ErrorAction SilentlyContinue } catch { $webApps = @() }
+    $webApps = @($webApps | Where-Object { $_ })
 
-    foreach ($app in @($webApps)) {
-        $pna = $null
-        try { $pna = $app.PublicNetworkAccess } catch { }
+    # Get-AzWebApp does not return the app's public network access, so read it from the site
+    # resource (properties.publicNetworkAccess). If that read fails, no app is reported for this subscription.
+    $siteAccess     = @{}
+    $siteAccessRead = $true
+    if ($webApps.Count -gt 0) {
+        try {
+            foreach ($site in @(Get-AzResource -ResourceType 'Microsoft.Web/sites' -ExpandProperties -ErrorAction Stop)) {
+                if ($site -and $site.ResourceId) {
+                    $siteAccess[([string]$site.ResourceId).ToLowerInvariant()] = $site.Properties.publicNetworkAccess
+                }
+            }
+        } catch {
+            $siteAccessRead = $false
+            Write-Warning "Could not read App Service network access in subscription '$sname': $($_.Exception.Message)"
+        }
+    }
+    if (-not $siteAccessRead) { $webApps = @() }
+
+    foreach ($app in $webApps) {
+        # An app with no site resource has an unread setting: it is not reported.
+        $appKey = ([string]$app.Id).ToLowerInvariant()
+        if (-not $app.Id -or -not $siteAccess.ContainsKey($appKey)) {
+            Write-Warning "Could not read the network access of App Service '$($app.Name)' in subscription '$sname'."
+            continue
+        }
+        $pna = $siteAccess[$appKey]
 
         # Flag if NOT explicitly disabled (default = publicly accessible)
         if ($pna -ne 'Disabled') {
