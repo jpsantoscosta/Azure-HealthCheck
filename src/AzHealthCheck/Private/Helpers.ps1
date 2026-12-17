@@ -83,13 +83,29 @@ function New-TableHtml {
         [Parameter()]
         [object]$Data,
         [string]$Id,
-        [string]$Title
+        [string]$Title,
+        # Failed reads ({ Scope; Reason }) behind this section. With no rows, they replace the tick;
+        # with rows, they are listed under the table. Without them the output is unchanged.
+        [object[]]$NotAssessed = @()
     )
 
     $rows = @()
     if ($Data) { $rows = @($Data) }
 
     $hasRows = $rows.Count -gt 0
+
+    # One line per distinct reason, naming the scopes it hit.
+    $naLines = @()
+    $naEntries = @($NotAssessed | Where-Object { $_ })
+    if ($naEntries.Count -gt 0) {
+        $naLines = @($naEntries | Group-Object -Property { [string]$_.Reason } | ForEach-Object {
+            $scopes = @($_.Group | ForEach-Object { [string]$_.Scope } | Where-Object { $_ } | Select-Object -Unique)
+            $line = [string]$_.Name
+            if ($scopes.Count -gt 0) { $line = $line + ' (scope: ' + ($scopes -join ', ') + ')' }
+            HtmlEncode -Value $line
+        })
+    }
+    $naStyle = "style='color:#b45309'"
 
     $safeId = SafeHtmlId -Id $Id
 
@@ -106,7 +122,12 @@ function New-TableHtml {
     }
 
     if (-not $hasRows) {
-        [void]$sb.AppendLine("<div class='empty'>&#10003; No rows to display for this section.</div>")
+        if ($naLines.Count -gt 0) {
+            # The read failed, so an empty table proves nothing: no tick.
+            foreach ($l in $naLines) { [void]$sb.AppendLine("<div class='empty' $naStyle>Not assessed: $l</div>") }
+        } else {
+            [void]$sb.AppendLine("<div class='empty'>&#10003; No rows to display for this section.</div>")
+        }
         [void]$sb.AppendLine("</div>")
         return $sb.ToString()
     }
@@ -158,7 +179,14 @@ function New-TableHtml {
         }
         [void]$sb.AppendLine("</tr>")
     }
-    [void]$sb.AppendLine("</tbody></table></div></div>")
+    if ($naLines.Count -eq 0) {
+        [void]$sb.AppendLine("</tbody></table></div></div>")
+    } else {
+        # Rows were found, but part of the section could not be read, so there may be more.
+        [void]$sb.AppendLine("</tbody></table></div>")
+        foreach ($l in $naLines) { [void]$sb.AppendLine("<div class='empty' style='margin-top:4px;color:#b45309'>Not fully assessed: $l</div>") }
+        [void]$sb.AppendLine("</div>")
+    }
 
     $sb.ToString()
 }

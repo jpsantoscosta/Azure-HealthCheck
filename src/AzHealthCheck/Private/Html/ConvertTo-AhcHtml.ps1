@@ -78,6 +78,24 @@ $vmPerc      = Get-PercentPair -Bad $vmBadGlobal      -Total $totalVmAll
 $storagePerc = Get-PercentPair -Bad $storageBadGlobal -Total $totalStorageAll
 
 $subsBadPercent,    $subsGoodPercent    = $subsPerc
+
+# Failed reads by subscription. A subscription with no findings but a failed read is not healthy:
+# it counts as not fully assessed. Nothing below changes when every read worked.
+$naBySub = @{}
+if ($Results.ContainsKey('NotAssessed')) {
+    foreach ($na in $Results.NotAssessed) {
+        $naKey = [string]$na.SubscriptionId
+        if (-not $naBySub.ContainsKey($naKey)) { $naBySub[$naKey] = New-Object 'System.Collections.Generic.List[object]' }
+        $naBySub[$naKey].Add($na)
+    }
+}
+$anyNotAssessed = $naBySub.Count -gt 0
+$subsNaPercent  = 0
+if ($anyNotAssessed -and $totalSubs -gt 0) {
+    $subsNaNoIssue   = @($subStats | Where-Object { -not $_.HasIssue -and $naBySub.ContainsKey([string]$_.Id) }).Count
+    $subsNaPercent   = [int][math]::Round(($subsNaNoIssue * 100.0) / $totalSubs)
+    $subsGoodPercent = [math]::Max(0, 100 - $subsBadPercent - $subsNaPercent)
+}
 $rgBadPercent,      $rgGoodPercent      = $rgPerc
 $vmBadPercent,      $vmGoodPercent      = $vmPerc
 $storageBadPercent, $storageGoodPercent = $storagePerc
@@ -583,6 +601,11 @@ $header = @"
 
 [void]$htmlSb.AppendLine("<div class='summary-cards'>")
 
+$subsNaSpan = ''
+if ($anyNotAssessed) {
+    $subsNaSpan = "`n    &nbsp;&middot;&nbsp;`n    <span class='bad' style='color:#b45309'><span id='summary-subs-na'>$subsNaPercent</span>% not fully assessed</span>"
+}
+
 [void]$htmlSb.AppendLine(@"
 <div class='card'>
   <div class='card-title'>Subscriptions</div>
@@ -590,7 +613,7 @@ $header = @"
   <div class='card-sub'>
     <span class='bad'><span id='summary-subs-bad'>$subsBadPercent</span>% affected</span>
     &nbsp;&middot;&nbsp;
-    <span class='good'><span id='summary-subs-good'>$subsGoodPercent</span>% healthy</span>
+    <span class='good'><span id='summary-subs-good'>$subsGoodPercent</span>% healthy</span>$subsNaSpan
   </div>
 </div>
 "@)
@@ -777,31 +800,39 @@ foreach ($sub in $subscriptions) {
 
     $sidSafe = SafeHtmlId -Id $sid
 
-    $govHtml        = New-TableHtml -Data $govSub             -Id "gov-$sidSafe"      -Title "Governance - Resource group locks"
-    $vmHtml         = New-TableHtml -Data $vmSub              -Id "vm-$sidSafe"       -Title "Compute - Virtual machines without backup"
-    $vmDiskHtml     = New-TableHtml -Data $vmDiskSub          -Id "vmdisk-$sidSafe"   -Title "Compute - VMs with legacy disk types (HDD / unmanaged)"
-    $vmCpuHtml      = New-TableHtml -Data $vmCpuSubDisplay    -Id "vmcpu-$sidSafe"    -Title "Compute - VMs with high CPU (P95 over last 7 days)"
-    $diskHtml       = New-TableHtml -Data $diskSub            -Id "disk-$sidSafe"     -Title "Compute - Unattached disks"
-    $pipHtml        = New-TableHtml -Data $pipSub             -Id "pip-$sidSafe"      -Title "Compute - Unattached Public IPs"
-    $storageHtml    = New-TableHtml -Data $storageSubDisplay  -Id "stg-$sidSafe"      -Title "Storage accounts"
-    $kvHtml         = New-TableHtml -Data $kvSubDisplay       -Id "kv-$sidSafe"       -Title "Key Vaults - configuration"
-    $kvExpHtml      = New-TableHtml -Data $kvExpSub           -Id "kvexp-$sidSafe"    -Title "Key Vault objects expiring in next 90 days"
-    $nsgSubnetsHtml = New-TableHtml -Data $nsgSubnetsSub      -Id "nsgsub-$sidSafe"   -Title "Network - subnets without NSG"
-    $nsgNicsHtml    = New-TableHtml -Data $nsgNicsSub         -Id "nsgnic-$sidSafe"   -Title "Network - NICs without NSG"
-    $nsgRulesHtml   = New-TableHtml -Data $nsgRulesSub        -Id "nsgrule-$sidSafe"  -Title "Network - NSG rules exposing RDP/SSH from Internet"
+    # Failed reads of this subscription for the checks behind each section.
+    $naSub = @()
+    if ($naBySub.ContainsKey([string]$sid)) { $naSub = $naBySub[[string]$sid].ToArray() }
+    $naFor = {
+        param([string[]]$CheckIds)
+        @($naSub | Where-Object { $naIds = @($_.CheckIds); @($CheckIds | Where-Object { $naIds -contains $_ }).Count -gt 0 })
+    }
 
-    $actLogHtml     = New-TableHtml -Data $actLogSubDisplay   -Id "actlog-$sidSafe"   -Title "Activity Log - diagnostic settings (any destination)"
-    $sqlHtml        = New-TableHtml -Data $sqlSubDisplay      -Id "sql-$sidSafe"      -Title "SQL - instances inventory (Azure SQL / MI / SQL on VM)"
-    $policyHtml     = New-TableHtml -Data $policySubDisplay   -Id "pol-$sidSafe"      -Title "Azure Policy - assignments (subscription scope)"
+    $govHtml        = New-TableHtml -Data $govSub             -Id "gov-$sidSafe"      -Title "Governance - Resource group locks" -NotAssessed (& $naFor 'GOV-002')
+    $vmHtml         = New-TableHtml -Data $vmSub              -Id "vm-$sidSafe"       -Title "Compute - Virtual machines without backup" -NotAssessed (& $naFor 'BCR-001')
+    $vmDiskHtml     = New-TableHtml -Data $vmDiskSub          -Id "vmdisk-$sidSafe"   -Title "Compute - VMs with legacy disk types (HDD / unmanaged)" -NotAssessed (& $naFor 'CMP-004')
+    $vmCpuHtml      = New-TableHtml -Data $vmCpuSubDisplay    -Id "vmcpu-$sidSafe"    -Title "Compute - VMs with high CPU (P95 over last 7 days)" -NotAssessed (& $naFor 'CMP-005')
+    $diskHtml       = New-TableHtml -Data $diskSub            -Id "disk-$sidSafe"     -Title "Compute - Unattached disks" -NotAssessed (& $naFor 'CMP-001')
+    $pipHtml        = New-TableHtml -Data $pipSub             -Id "pip-$sidSafe"      -Title "Compute - Unattached Public IPs" -NotAssessed (& $naFor 'CMP-002')
+    $storageHtml    = New-TableHtml -Data $storageSubDisplay  -Id "stg-$sidSafe"      -Title "Storage accounts" -NotAssessed (& $naFor 'STG-001', 'STG-002', 'STG-003', 'STG-004', 'STG-005')
+    $kvHtml         = New-TableHtml -Data $kvSubDisplay       -Id "kv-$sidSafe"       -Title "Key Vaults - configuration" -NotAssessed (& $naFor 'SEC-001')
+    $kvExpHtml      = New-TableHtml -Data $kvExpSub           -Id "kvexp-$sidSafe"    -Title "Key Vault objects expiring in next 90 days" -NotAssessed (& $naFor 'SEC-002')
+    $nsgSubnetsHtml = New-TableHtml -Data $nsgSubnetsSub      -Id "nsgsub-$sidSafe"   -Title "Network - subnets without NSG" -NotAssessed (& $naFor 'NET-001')
+    $nsgNicsHtml    = New-TableHtml -Data $nsgNicsSub         -Id "nsgnic-$sidSafe"   -Title "Network - NICs without NSG" -NotAssessed (& $naFor 'NET-002')
+    $nsgRulesHtml   = New-TableHtml -Data $nsgRulesSub        -Id "nsgrule-$sidSafe"  -Title "Network - NSG rules exposing RDP/SSH from Internet" -NotAssessed (& $naFor 'NET-003')
 
-    $defenderHtml     = New-TableHtml -Data $defenderSubDisplay   -Id "def-$sidSafe"    -Title "Defender for Cloud - plan coverage"
-    $vmStoppedHtml    = New-TableHtml -Data $vmStoppedSubDisplay  -Id "vstop-$sidSafe"  -Title "Compute - VMs in stopped state (not deallocated)"
-    $taggingGapHtml   = New-TableHtml -Data $taggingGapSubDisplay -Id "tag-$sidSafe"    -Title "Tagging gaps - resource groups and VMs"
+    $actLogHtml     = New-TableHtml -Data $actLogSubDisplay   -Id "actlog-$sidSafe"   -Title "Activity Log - diagnostic settings (any destination)" -NotAssessed (& $naFor 'SEC-007')
+    $sqlHtml        = New-TableHtml -Data $sqlSubDisplay      -Id "sql-$sidSafe"      -Title "SQL - instances inventory (Azure SQL / MI / SQL on VM)" -NotAssessed (& $naFor 'CMP-006')
+    $policyHtml     = New-TableHtml -Data $policySubDisplay   -Id "pol-$sidSafe"      -Title "Azure Policy - assignments (subscription scope)" -NotAssessed (& $naFor 'GOV-004')
 
-    $publicAppHtml     = New-TableHtml -Data $publicAppSubDisplay     -Id "pubapp-$sidSafe"   -Title "Security - App Services with public network access enabled"
-    $publicSqlHtml     = New-TableHtml -Data $publicSqlSubDisplay     -Id "pubsql-$sidSafe"   -Title "Security - SQL servers/Managed Instances with public network access enabled"
-    $publicStorageHtml = New-TableHtml -Data $publicStorageSubDisplay -Id "pubstg-$sidSafe"   -Title "Security - Storage Accounts with no network firewall (DefaultAction: Allow)"
-    $privIdentityHtml  = New-TableHtml -Data $privIdentitySubDisplay  -Id "privid-$sidSafe"   -Title "Security - Permanent Owner/Contributor assignments (users/groups without PIM)"
+    $defenderHtml     = New-TableHtml -Data $defenderSubDisplay   -Id "def-$sidSafe"    -Title "Defender for Cloud - plan coverage" -NotAssessed (& $naFor 'SEC-003')
+    $vmStoppedHtml    = New-TableHtml -Data $vmStoppedSubDisplay  -Id "vstop-$sidSafe"  -Title "Compute - VMs in stopped state (not deallocated)" -NotAssessed (& $naFor 'CMP-003')
+    $taggingGapHtml   = New-TableHtml -Data $taggingGapSubDisplay -Id "tag-$sidSafe"    -Title "Tagging gaps - resource groups and VMs" -NotAssessed (& $naFor 'GOV-003')
+
+    $publicAppHtml     = New-TableHtml -Data $publicAppSubDisplay     -Id "pubapp-$sidSafe"   -Title "Security - App Services with public network access enabled" -NotAssessed (& $naFor 'SEC-004')
+    $publicSqlHtml     = New-TableHtml -Data $publicSqlSubDisplay     -Id "pubsql-$sidSafe"   -Title "Security - SQL servers/Managed Instances with public network access enabled" -NotAssessed (& $naFor 'SEC-005')
+    $publicStorageHtml = New-TableHtml -Data $publicStorageSubDisplay -Id "pubstg-$sidSafe"   -Title "Security - Storage Accounts with no network firewall (DefaultAction: Allow)" -NotAssessed (& $naFor 'STG-005')
+    $privIdentityHtml  = New-TableHtml -Data $privIdentitySubDisplay  -Id "privid-$sidSafe"   -Title "Security - Permanent Owner/Contributor assignments (users/groups without PIM)" -NotAssessed (& $naFor 'SEC-006')
 
     # ---- v1.0.6+ UI note: metrics disclaimer under CPU table ----
     $cpuNote = "Note: CPU metrics may be missing for some VMs if Azure Monitor metrics are not available/disabled, the VM was recently created, the VM was deallocated for long periods, or you don't have permission to read metrics. Missing metrics are not treated as a failure by this report."
@@ -827,8 +858,16 @@ foreach ($sub in $subscriptions) {
 
     $issueFlag = if ($hasIssue) { 1 } else { 0 }
 
-    [void]$htmlSb.AppendLine("<div class='section sub-section' data-subscription-id='$([System.Net.WebUtility]::HtmlEncode($sid))' data-rg-no-locks='$rgWithoutLocks' data-rg-total='$rgTotalSub' data-vm-no-backup='$vmWithoutBackup' data-vm-total='$vmTotalSub' data-storage-risks='$storageRisksSub' data-storage-total='$storageTotalSub' data-has-issue='$issueFlag'>")
-    [void]$htmlSb.AppendLine("<div class='sub-header'><strong>Subscription:</strong> $(HtmlEncode $sname)</div>")
+    # Marked only when a read failed for this subscription, so complete runs render as before.
+    $naAttr  = ''
+    $naBadge = ''
+    if ($naSub.Count -gt 0) {
+        $naAttr  = " data-not-assessed='1'"
+        $naBadge = " <span style='color:#b45309'>(Not fully assessed: $($naSub.Count) read(s) failed)</span>"
+    }
+
+    [void]$htmlSb.AppendLine("<div class='section sub-section' data-subscription-id='$([System.Net.WebUtility]::HtmlEncode($sid))' data-rg-no-locks='$rgWithoutLocks' data-rg-total='$rgTotalSub' data-vm-no-backup='$vmWithoutBackup' data-vm-total='$vmTotalSub' data-storage-risks='$storageRisksSub' data-storage-total='$storageTotalSub' data-has-issue='$issueFlag'$naAttr>")
+    [void]$htmlSb.AppendLine("<div class='sub-header'><strong>Subscription:</strong> $(HtmlEncode $sname)$naBadge</div>")
     [void]$htmlSb.AppendLine("<div class='sub-meta'>$(HtmlEncode $sid)</div>")
 
     [void]$htmlSb.AppendLine("<div class='sub-metrics'>")
@@ -1162,6 +1201,26 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 "@
+
+if ($anyNotAssessed) {
+    # Recount the not-assessed share when subscriptions are toggled, so a subscription with a
+    # failed read and no findings never counts as healthy. Only runs when a read failed.
+    # Each pair is (text to find, replacement). The replacements are in parentheses because the
+    # comma binds tighter than +.
+    $jsEdits = @(
+        @('    var subsBad = 0;', ('    var subsBad = 0;' + "`n" + '    var subsNa = 0;')),
+        @('      if (hasIssue) { subsBad++; }', '      if (hasIssue) { subsBad++; } else if (section.getAttribute("data-not-assessed") === "1") { subsNa++; }'),
+        @('    setText("summary-subs-good", pSubs.good);',
+          ('    var naP = subsTotalSelected ? Math.round((subsNa * 100) / subsTotalSelected) : 0;' + "`n" +
+           '    setText("summary-subs-good", subsTotalSelected ? Math.max(0, 100 - pSubs.bad - naP) : 0);' + "`n" +
+           '    setText("summary-subs-na", naP);'))
+    )
+    foreach ($edit in $jsEdits) {
+        $jsLf = $js -replace "`r`n", "`n"
+        if (-not $jsLf.Contains($edit[0])) { throw "ConvertTo-AhcHtml: the summary script no longer contains '$($edit[0])'." }
+        $js = $jsLf.Replace($edit[0], $edit[1])
+    }
+}
 
 [void]$htmlSb.AppendLine($js)
 [void]$htmlSb.AppendLine($chartsJs)
