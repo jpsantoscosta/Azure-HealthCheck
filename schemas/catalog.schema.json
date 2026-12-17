@@ -1,0 +1,62 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "AzHealthCheck check catalog",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "sections", "checks"],
+  "properties": {
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "sections": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/check" }
+    }
+  },
+  "definitions": {
+    "text": { "type": "string", "minLength": 1 },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "section", "subsection", "title", "kind", "defaultRag", "ncsc", "ncscNotApplicable", "mcsb", "criterion", "justification", "recommendation", "references", "evidenceColumns"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^(GOV|CMP|STG|NET|BCR|SEC|ENT)-\\d{3}$" },
+        "section": { "$ref": "#/definitions/text" },
+        "subsection": { "$ref": "#/definitions/text" },
+        "title": { "$ref": "#/definitions/text" },
+        "kind": { "enum": ["check", "inventory"] },
+        "defaultRag": { "enum": ["Red", "Amber", "Green", null] },
+        "ncsc": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^CSP (1[0-4]|[1-9])(\\.\\d+)?$" }
+        },
+        "ncscNotApplicable": { "type": "boolean" },
+        "mcsb": { "type": ["string", "null"], "pattern": "^[A-Z]{2}-\\d+$" },
+        "criterion": { "$ref": "#/definitions/text" },
+        "justification": { "$ref": "#/definitions/text" },
+        "recommendation": { "$ref": "#/definitions/text" },
+        "references": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^https://(learn\\.microsoft\\.com|www\\.ncsc\\.gov\\.uk)/" }
+        },
+        "evidenceColumns": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/definitions/text" }
+        }
+      },
+      "if": { "properties": { "kind": { "const": "inventory" } }, "required": ["kind"] },
+      "then": { "properties": { "defaultRag": { "type": "null" } } },
+      "else": { "properties": { "defaultRag": { "enum": ["Red", "Amber", "Green"] } } }
+    }
+  }
+}

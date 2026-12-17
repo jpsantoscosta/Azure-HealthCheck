@@ -1,0 +1,681 @@
+{
+  "version": "1.0.0",
+  "sections": [
+    "Subscription and Governance",
+    "Compute",
+    "Storage",
+    "Networking",
+    "Business Continuity",
+    "IAM, Security and Monitoring"
+  ],
+  "checks": [
+    {
+      "id": "GOV-001",
+      "section": "Subscription and Governance",
+      "subsection": "Subscriptions",
+      "title": "Subscriptions in scope",
+      "kind": "inventory",
+      "defaultRag": null,
+      "ncsc": [],
+      "ncscNotApplicable": false,
+      "mcsb": null,
+      "criterion": "Lists the subscriptions that the assessing identity could read and that were included in this run.",
+      "justification": "The findings in this report cover only these subscriptions. A subscription that is missing from the list was not assessed.",
+      "recommendation": "Compare the list with the subscriptions you expected. Grant the assessing identity the Reader role on any that are missing and run the assessment again.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/resource-org-subscriptions"
+      ],
+      "evidenceColumns": [
+        "SubscriptionId",
+        "SubscriptionName",
+        "State"
+      ]
+    },
+    {
+      "id": "GOV-002",
+      "section": "Subscription and Governance",
+      "subsection": "Resource Locks",
+      "title": "Resource groups without a management lock",
+      "kind": "check",
+      "defaultRag": "Amber",
+      "ncsc": [
+        "CSP 2"
+      ],
+      "ncscNotApplicable": false,
+      "mcsb": null,
+      "criterion": "Checks whether each resource group has a management lock at resource group scope.",
+      "justification": "Anyone with delete rights on a resource group without a management lock can remove the group and every resource in it with a single command.",
+      "recommendation": "Add a CanNotDelete management lock to resource groups that hold production or shared resources. Decide who may remove a lock, and add the lock to the template or script that creates the group.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceGroup",
+        "Location",
+        "LockLevels"
+      ]
+    },
+    {
+      "id": "GOV-003",
+      "section": "Subscription and Governance",
+      "subsection": "Tagging",
+      "title": "Resource groups and VMs missing required tags",
+      "kind": "check",
+      "defaultRag": "Green",
+      "ncsc": [
+        "CSP 4"
+      ],
+      "ncscNotApplicable": false,
+      "mcsb": "AM-1",
+      "criterion": "Checks whether each resource group and virtual machine carries the tag names required for this assessment.",
+      "justification": "Tags record the owner, purpose and cost centre of a resource. Without them nobody can tell whom to contact about a resource, who pays for it or whether it can be deleted.",
+      "recommendation": "Agree a short list of required tags. Use Azure Policy with the modify effect to add default values and with the audit effect to report resources that lack tags, then add the missing tags to existing resources.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/tag-resources",
+        "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/resource-tagging"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceType",
+        "ResourceGroup",
+        "ResourceName",
+        "MissingTags"
+      ]
+    },
+    {
+      "id": "GOV-004",
+      "section": "Subscription and Governance",
+      "subsection": "Azure Policy",
+      "title": "Policy assignments at subscription scope",
+      "kind": "inventory",
+      "defaultRag": null,
+      "ncsc": [],
+      "ncscNotApplicable": false,
+      "mcsb": "PV-2",
+      "criterion": "Lists the Azure Policy assignments made directly at subscription scope.",
+      "justification": "Policy assignments are the rules that Azure checks or enforces on the resources in a subscription. A subscription with few or none relies on people to notice non-compliant resources.",
+      "recommendation": "Compare the list with your standards and look for gaps, such as no allowed locations or tag rules. Assign the built-in Microsoft cloud security benchmark initiative if nothing covers security settings.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/governance/policy/overview",
+        "https://learn.microsoft.com/en-us/azure/governance/policy/concepts/assignment-structure"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "DisplayName",
+        "Scope",
+        "PolicyDefinitionId"
+      ]
+    },
+    {
+      "id": "CMP-001",
+      "section": "Compute",
+      "subsection": "Orphaned Resources",
+      "title": "Unattached managed disks",
+      "kind": "check",
+      "defaultRag": "Green",
+      "ncsc": [],
+      "ncscNotApplicable": true,
+      "mcsb": null,
+      "criterion": "Checks for managed disks whose state is Unattached.",
+      "justification": "Azure bills an unattached managed disk for its type and size until someone deletes it, and the disk keeps the data that was on it.",
+      "recommendation": "Confirm with the owner that each listed disk is no longer needed. Take a snapshot if the data may be wanted, then delete the disk.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/virtual-machines/disks-find-unattached-portal"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceGroup",
+        "DiskName",
+        "Location",
+        "SkuName",
+        "DiskSizeGB"
+      ]
+    },
+    {
+      "id": "CMP-002",
+      "section": "Compute",
+      "subsection": "Orphaned Resources",
+      "title": "Unattached public IP addresses",
+      "kind": "check",
+      "defaultRag": "Green",
+      "ncsc": [],
+      "ncscNotApplicable": true,
+      "mcsb": null,
+      "criterion": "Checks for public IP addresses that are not associated with a network interface, load balancer, gateway or other resource.",
+      "justification": "Azure charges a nominal fee for each public IPv4 address that exists, whether or not anything uses it.",
+      "recommendation": "Check that no DNS record or firewall rule refers to each listed address, then delete it.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/virtual-network/ip-services/public-ip-addresses"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceGroup",
+        "PublicIpName",
+        "Location",
+        "SkuName",
+        "IpAddress"
+      ]
+    },
+    {
+      "id": "CMP-003",
+      "section": "Compute",
+      "subsection": "VM Power State",
+      "title": "VMs stopped but not deallocated",
+      "kind": "check",
+      "defaultRag": "Amber",
+      "ncsc": [],
+      "ncscNotApplicable": true,
+      "mcsb": null,
+      "criterion": "Checks for virtual machines in the Stopped power state, as opposed to Stopped (deallocated).",
+      "justification": "Azure bills a Stopped virtual machine as if it were running, because the machine still holds its allocation on the host. The state results from shutting down inside the guest operating system or from a power-off call.",
+      "recommendation": "Deallocate each listed virtual machine, or delete it if it is no longer needed. Use auto-shutdown on development and test machines.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/virtual-machines/states-billing"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceGroup",
+        "VMName",
+        "Location",
+        "PowerState"
+      ]
+    },
+    {
+      "id": "CMP-004",
+      "section": "Compute",
+      "subsection": "VM Modernisation",
+      "title": "VMs using Standard HDD or unmanaged disks",
+      "kind": "check",
+      "defaultRag": "Amber",
+      "ncsc": [
+        "CSP 2"
+      ],
+      "ncscNotApplicable": false,
+      "mcsb": null,
+      "criterion": "Checks the operating system disk and data disks of each virtual machine for Standard HDD managed disks or unmanaged disks.",
+      "justification": "Microsoft fully retired unmanaged disks on 31 March 2026, and a virtual machine that uses them cannot be started. Microsoft will retire Standard HDD as an operating system disk on 8 September 2028 and then convert those disks to Standard SSD of the same size.",
+      "recommendation": "Convert each virtual machine that uses unmanaged disks to managed disks. The conversion restarts the machine and cannot be reversed. Move Standard HDD operating system disks to Standard SSD or Premium SSD before the retirement date.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/virtual-machines/disks-types",
+        "https://learn.microsoft.com/en-us/azure/virtual-machines/windows/convert-unmanaged-to-managed-disks"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceGroup",
+        "VMName",
+        "OsDiskType",
+        "DataDiskTypes"
+      ]
+    },
+    {
+      "id": "CMP-005",
+      "section": "Compute",
+      "subsection": "VM Rightsizing",
+      "title": "VMs with sustained high CPU",
+      "kind": "check",
+      "defaultRag": "Amber",
+      "ncsc": [],
+      "ncscNotApplicable": true,
+      "mcsb": null,
+      "criterion": "Compares the average and 95th percentile CPU use of each virtual machine over the last seven days with the threshold set for this assessment.",
+      "justification": "A virtual machine that runs near full CPU for a week has no spare capacity for peaks, so response times degrade when load rises.",
+      "recommendation": "Find out what drives the load. If the demand is genuine, resize the machine to a larger size or add instances behind a load balancer.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/virtual-machines/resize-vm"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceGroup",
+        "VMName",
+        "CpuAvg7d",
+        "CpuP95_7d",
+        "Threshold"
+      ]
+    },
+    {
+      "id": "CMP-006",
+      "section": "Compute",
+      "subsection": "SQL Estate",
+      "title": "SQL instances",
+      "kind": "inventory",
+      "defaultRag": null,
+      "ncsc": [],
+      "ncscNotApplicable": false,
+      "mcsb": null,
+      "criterion": "Lists the SQL servers, SQL Managed Instances and SQL virtual machine resources found in the subscriptions.",
+      "justification": "SQL instances hold business data. The list shows where that data sits, so that backup, patching and access can be reviewed for each instance.",
+      "recommendation": "Record an owner for each instance and confirm that backups and updates are in place. Where a managed Azure SQL service meets the need, prefer it to SQL Server on a virtual machine, because Azure then handles patching and backup.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/azure-sql/azure-sql-iaas-vs-paas-what-is-overview"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceGroup",
+        "ResourceType",
+        "Name",
+        "Location"
+      ]
+    },
+    {
+      "id": "STG-001",
+      "section": "Storage",
+      "subsection": "Redundancy",
+      "title": "Storage accounts",
+      "kind": "inventory",
+      "defaultRag": null,
+      "ncsc": [],
+      "ncscNotApplicable": false,
+      "mcsb": null,
+      "criterion": "Lists storage accounts with their kind, replication setting, blob soft delete state and minimum TLS version.",
+      "justification": "The replication setting decides whether data survives the loss of a datacentre or a region. The list shows which accounts keep copies in one datacentre only.",
+      "recommendation": "For each account, check that the replication setting matches how long the business can be without the data. Use zone-redundant or geo-redundant storage where data must survive the loss of a datacentre or region.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/storage/common/storage-redundancy"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceGroup",
+        "StorageAccountName",
+        "Kind",
+        "Replication",
+        "SoftDeleteEnabled",
+        "MinimumTlsVersion"
+      ]
+    },
+    {
+      "id": "STG-002",
+      "section": "Storage",
+      "subsection": "Access Control and Security",
+      "title": "Storage accounts accepting TLS below 1.2",
+      "kind": "check",
+      "defaultRag": "Amber",
+      "ncsc": [
+        "CSP 1"
+      ],
+      "ncscNotApplicable": false,
+      "mcsb": "DP-3",
+      "criterion": "Checks each storage account for a minimum TLS version of 1.0 or 1.1.",
+      "justification": "Azure Storage stopped supporting TLS 1.0 and 1.1 on 3 February 2026. An account that still sets one of them as its minimum version is out of line with that, and clients that use them fail to connect.",
+      "recommendation": "Set the minimum TLS version to 1.2 on each listed account, after checking the storage logs for clients that still use an older version. An Azure Policy with the Deny effect can block new accounts that allow older versions.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/storage/common/transport-layer-security-configure-minimum-version"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceGroup",
+        "StorageAccountName",
+        "MinimumTlsVersion"
+      ]
+    },
+    {
+      "id": "STG-003",
+      "section": "Storage",
+      "subsection": "Access Control and Security",
+      "title": "Storage accounts allowing blob public access",
+      "kind": "check",
+      "defaultRag": "Amber",
+      "ncsc": [
+        "CSP 2"
+      ],
+      "ncscNotApplicable": false,
+      "mcsb": "NS-2",
+      "criterion": "Checks the AllowBlobPublicAccess setting of each storage account.",
+      "justification": "When an account allows public access, anyone on the internet can read the blobs in any container that is set to public, without signing in. Disallowing public access on the account overrides the setting on every container.",
+      "recommendation": "Disallow anonymous blob access on each listed account unless a public container is needed. Keep any public content in its own account so that the other accounts stay closed.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/storage/blobs/anonymous-read-access-prevent"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceGroup",
+        "StorageAccountName",
+        "AllowBlobPublicAccess"
+      ]
+    },
+    {
+      "id": "STG-004",
+      "section": "Storage",
+      "subsection": "Soft Delete",
+      "title": "Storage accounts without soft delete",
+      "kind": "check",
+      "defaultRag": "Amber",
+      "ncsc": [
+        "CSP 2"
+      ],
+      "ncscNotApplicable": false,
+      "mcsb": "BR-2",
+      "criterion": "Checks whether blob soft delete is enabled on each storage account.",
+      "justification": "With blob soft delete on, Azure keeps a deleted or overwritten blob for the retention period and an administrator can restore it. With it off, the blob is gone as soon as it is deleted.",
+      "recommendation": "Enable blob soft delete with a retention period of at least seven days, which is the minimum Microsoft recommends, and enable container soft delete as well. Azure Policy can apply both settings across many accounts.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-overview",
+        "https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-container-overview"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceGroup",
+        "StorageAccountName",
+        "SoftDeleteEnabled"
+      ]
+    },
+    {
+      "id": "STG-005",
+      "section": "Storage",
+      "subsection": "Access Control and Security",
+      "title": "Storage accounts open to all networks",
+      "kind": "check",
+      "defaultRag": "Amber",
+      "ncsc": [
+        "CSP 11"
+      ],
+      "ncscNotApplicable": false,
+      "mcsb": "NS-2",
+      "criterion": "Checks whether the firewall default action of each storage account allows traffic from all networks.",
+      "justification": "The account can be reached from any network, so anyone who holds a valid account key or shared access signature can use it from anywhere.",
+      "recommendation": "Set the default action to Deny and list the virtual networks or IP ranges that need access. For accounts that hold sensitive data, use private endpoints and disable public network access.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/storage/common/storage-network-security"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceGroup",
+        "StorageAccountName",
+        "PublicNetworkAccess"
+      ]
+    },
+    {
+      "id": "NET-001",
+      "section": "Networking",
+      "subsection": "NSGs",
+      "title": "Subnets without a network security group",
+      "kind": "check",
+      "defaultRag": "Amber",
+      "ncsc": [
+        "CSP 11"
+      ],
+      "ncscNotApplicable": false,
+      "mcsb": "NS-1",
+      "criterion": "Checks whether each subnet has a network security group associated with it.",
+      "justification": "A network security group filters traffic to and from a subnet by rule. Without one, no rule at subnet level limits the traffic that reaches the machines in the subnet.",
+      "recommendation": "Associate a network security group with each listed subnet, starting from a rule set that denies inbound traffic you have not allowed.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
+        "https://learn.microsoft.com/en-us/azure/virtual-network/manage-network-security-group"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceGroup",
+        "VNetName",
+        "SubnetName"
+      ]
+    },
+    {
+      "id": "NET-002",
+      "section": "Networking",
+      "subsection": "NSGs",
+      "title": "Network interfaces without a network security group",
+      "kind": "check",
+      "defaultRag": "Green",
+      "ncsc": [
+        "CSP 11"
+      ],
+      "ncscNotApplicable": false,
+      "mcsb": "NS-1",
+      "criterion": "Checks whether each network interface has a network security group applied directly to it.",
+      "justification": "A group on a network interface filters traffic for that one machine. Where neither the interface nor its subnet has a group, nothing filters traffic to the machine.",
+      "recommendation": "Use the subnet-level group as the main control, and add an interface-level group only for a machine that needs different rules. Fix any interface that has no group at either level.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceGroup",
+        "NicName",
+        "Location"
+      ]
+    },
+    {
+      "id": "NET-003",
+      "section": "Networking",
+      "subsection": "Network Access",
+      "title": "NSG rules allowing RDP or SSH from the internet",
+      "kind": "check",
+      "defaultRag": "Red",
+      "ncsc": [
+        "CSP 11",
+        "CSP 12"
+      ],
+      "ncscNotApplicable": false,
+      "mcsb": "NS-1",
+      "criterion": "Checks the inbound allow rules of each network security group for port 22 or 3389 open to any address, 0.0.0.0/0 or the Internet service tag.",
+      "justification": "Anyone on the internet can try to log in to a machine whose RDP or SSH port is open to all addresses, and a weak or reused password gives them access to it.",
+      "recommendation": "Remove or narrow each listed rule. Use Azure Bastion to reach machines without opening a public port, or just-in-time VM access in Defender for Cloud to open the port for a named address for a limited time.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
+        "https://learn.microsoft.com/en-us/azure/defender-for-cloud/just-in-time-access-overview"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceGroup",
+        "NsgName",
+        "RuleName",
+        "Source",
+        "DestinationPorts",
+        "Priority"
+      ]
+    },
+    {
+      "id": "BCR-001",
+      "section": "Business Continuity",
+      "subsection": "Recovery Services Vaults",
+      "title": "Virtual machines not protected by Azure Backup",
+      "kind": "check",
+      "defaultRag": "Amber",
+      "ncsc": [
+        "CSP 2"
+      ],
+      "ncscNotApplicable": false,
+      "mcsb": "BR-1",
+      "criterion": "Checks whether each virtual machine is a protected item in a Recovery Services vault that the assessing identity could read.",
+      "justification": "Azure Backup cannot restore a virtual machine that it does not protect. After deletion, corruption or ransomware, the machine can only be rebuilt, and data held only on its disks is lost.",
+      "recommendation": "Enable Azure Backup for each listed virtual machine, with a policy whose schedule and retention match how much data loss the business accepts. Run a test restore.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/backup/backup-azure-vms-introduction",
+        "https://learn.microsoft.com/en-us/azure/backup/quick-backup-vm-portal"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceGroup",
+        "VMName",
+        "Location"
+      ]
+    },
+    {
+      "id": "SEC-001",
+      "section": "IAM, Security and Monitoring",
+      "subsection": "Key Vault",
+      "title": "Key Vaults without purge protection",
+      "kind": "check",
+      "defaultRag": "Amber",
+      "ncsc": [
+        "CSP 2"
+      ],
+      "ncscNotApplicable": false,
+      "mcsb": "DP-8",
+      "criterion": "Checks whether purge protection is enabled on each Key Vault.",
+      "justification": "Without purge protection, a user with the purge permission can permanently delete a soft-deleted vault or object before its retention period ends, and data encrypted with a purged key cannot be decrypted.",
+      "recommendation": "Enable purge protection on each listed vault. The soft delete retention interval is between 7 and 90 days, defaults to 90 and cannot be changed after it is set, so choose it when you create the vault.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/key-vault/general/soft-delete-overview"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceGroup",
+        "VaultName",
+        "SoftDelete",
+        "PurgeProtection"
+      ]
+    },
+    {
+      "id": "SEC-002",
+      "section": "IAM, Security and Monitoring",
+      "subsection": "Key Vault",
+      "title": "Key Vault objects expiring within 90 days",
+      "kind": "check",
+      "defaultRag": "Amber",
+      "ncsc": [
+        "CSP 5"
+      ],
+      "ncscNotApplicable": false,
+      "mcsb": "DP-6",
+      "criterion": "Lists keys, secrets and certificates in Key Vaults that expire within the next 90 days.",
+      "justification": "A service that reads an expired secret or certificate fails to authenticate or to set up TLS, and the outage lasts until someone renews the object.",
+      "recommendation": "Renew or rotate each listed object and update the services that use it. Set up automatic key rotation and certificate renewal where the vault supports them, and add an alert that warns before expiry.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/key-vault/keys/how-to-configure-key-rotation",
+        "https://learn.microsoft.com/en-us/azure/key-vault/certificates/overview-renew-certificate"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "VaultName",
+        "ObjectType",
+        "Name",
+        "ExpiresOn",
+        "DaysToExpiry"
+      ]
+    },
+    {
+      "id": "SEC-003",
+      "section": "IAM, Security and Monitoring",
+      "subsection": "Azure Security / Defender for Cloud",
+      "title": "Defender for Cloud plans on the Free tier",
+      "kind": "check",
+      "defaultRag": "Amber",
+      "ncsc": [
+        "CSP 5"
+      ],
+      "ncscNotApplicable": false,
+      "mcsb": "LT-1",
+      "criterion": "Lists the Microsoft Defender for Cloud plans that are set to the Free tier.",
+      "justification": "A plan on the Free tier does not run threat detection for its resource type, so Defender for Cloud raises no alerts for attacks on those resources.",
+      "recommendation": "Enable the Defender plans for the resource types you run, such as Servers, Storage, SQL and Key Vault, after checking the price of each plan.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-cloud-introduction",
+        "https://learn.microsoft.com/en-us/azure/defender-for-cloud/enhanced-security-features-overview"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "PlanName",
+        "Tier"
+      ]
+    },
+    {
+      "id": "SEC-004",
+      "section": "IAM, Security and Monitoring",
+      "subsection": "Public Exposure",
+      "title": "App Services reachable from public networks",
+      "kind": "check",
+      "defaultRag": "Green",
+      "ncsc": [
+        "CSP 11"
+      ],
+      "ncscNotApplicable": false,
+      "mcsb": "NS-2",
+      "criterion": "Checks the public network access setting of each App Service app.",
+      "justification": "An app with public network access on accepts connections from the internet. That is expected for a public website, but anyone on the internet can also try to reach an internal application set this way.",
+      "recommendation": "For internal applications, add a private endpoint and turn off public network access, or restrict access to named addresses or virtual networks. For public sites, put a web application firewall such as Azure Front Door or Application Gateway in front of the app.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/app-service/networking-features",
+        "https://learn.microsoft.com/en-us/azure/app-service/overview-private-endpoint"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceGroup",
+        "AppServiceName",
+        "Kind",
+        "PublicNetworkAccess"
+      ]
+    },
+    {
+      "id": "SEC-005",
+      "section": "IAM, Security and Monitoring",
+      "subsection": "Public Exposure",
+      "title": "SQL servers and Managed Instances with public network access",
+      "kind": "check",
+      "defaultRag": "Amber",
+      "ncsc": [
+        "CSP 11"
+      ],
+      "ncscNotApplicable": false,
+      "mcsb": "NS-2",
+      "criterion": "Checks the public network access setting of each Azure SQL server and SQL Managed Instance.",
+      "justification": "With public network access on, the database endpoint answers requests from the internet, and only its firewall rules and credentials stop unwanted connections.",
+      "recommendation": "Turn off public network access and connect over a private path: a private endpoint for a SQL server, or the virtual network for a Managed Instance. If public access is needed, limit it to named IP addresses with firewall rules.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/azure-sql/database/network-access-controls-overview",
+        "https://learn.microsoft.com/en-us/azure/azure-sql/database/private-endpoint-overview"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "ResourceGroup",
+        "ResourceType",
+        "Name",
+        "PublicNetworkAccess"
+      ]
+    },
+    {
+      "id": "SEC-006",
+      "section": "IAM, Security and Monitoring",
+      "subsection": "Privileged Access",
+      "title": "Permanent Owner or Contributor assignments for users and groups",
+      "kind": "check",
+      "defaultRag": "Amber",
+      "ncsc": [
+        "CSP 9",
+        "CSP 12"
+      ],
+      "ncscNotApplicable": false,
+      "mcsb": "PA-2",
+      "criterion": "Lists the Owner and Contributor role assignments that users and groups hold in each subscription.",
+      "justification": "A permanent Owner or Contributor assignment is active all the time, so anyone who steals the account can change resources at once. Owner can also change who has access.",
+      "recommendation": "Make each assignment eligible in Microsoft Entra Privileged Identity Management, so that the holder activates it for a limited time when needed. Review who needs the role, and use a narrower built-in role where one fits.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/role-based-access-control/best-practices",
+        "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "PrincipalName",
+        "PrincipalType",
+        "Role",
+        "Scope"
+      ]
+    },
+    {
+      "id": "SEC-007",
+      "section": "IAM, Security and Monitoring",
+      "subsection": "Azure Monitor",
+      "title": "Subscriptions without Activity Log export",
+      "kind": "check",
+      "defaultRag": "Amber",
+      "ncsc": [
+        "CSP 13"
+      ],
+      "ncscNotApplicable": false,
+      "mcsb": "LT-3",
+      "criterion": "Checks whether each subscription has a diagnostic setting that sends the Activity Log to a Log Analytics workspace, storage account or event hub.",
+      "justification": "Azure keeps Activity Log events for 90 days and then deletes them. Without an export, the record of who created, changed or deleted resources is gone after that.",
+      "recommendation": "Create a diagnostic setting on each listed subscription that sends the Activity Log to a central Log Analytics workspace or storage account, with a retention period that meets your audit needs.",
+      "references": [
+        "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+        "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings"
+      ],
+      "evidenceColumns": [
+        "SubscriptionName",
+        "DiagnosticConfigured",
+        "Destinations"
+      ]
+    }
+  ]
+}
