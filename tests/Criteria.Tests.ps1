@@ -100,6 +100,49 @@ Describe 'Client criteria file' {
     }
 }
 
+Describe 'Production scope entries that match nothing' {
+    BeforeAll {
+        . $PSScriptRoot/helpers/AzStubs.ps1
+        . $PSScriptRoot/fixtures/FictitiousTenant.ps1
+        Import-Module "$PSScriptRoot/../src/AzHealthCheck/AzHealthCheck.psd1" -Force
+        Mock Write-Host { } -ModuleName AzHealthCheck
+    }
+    Context 'Some entries match and some do not' {
+        BeforeAll {
+            Register-AhcFictitiousTenant -ModuleName AzHealthCheck
+            Mock Write-Warning { } -ModuleName AzHealthCheck
+            $p = [pscustomobject]@{
+                subscriptions         = @('contoso production', 'Contoso Missing', 'bbbbbbbb-0000-0000-0000-000000000002')
+                resourceGroupPatterns = @('RG-PROD-*', 'rg-nothing-*')
+                tag                   = [pscustomobject]@{ name = 'Environment'; value = 'Nowhere' }
+            }
+            InModuleScope AzHealthCheck -Parameters @{ P = $p } { param($P) Invoke-AhcCollection -Settings @{ Production = $P } | Out-Null }
+        }
+        It 'warns about the subscription that matched nothing' {
+            Should -Invoke Write-Warning -ModuleName AzHealthCheck -Scope Context -Times 1 -Exactly -ParameterFilter { $Message -like "*subscription 'Contoso Missing'*" }
+        }
+        It 'warns about the pattern that matched nothing' {
+            Should -Invoke Write-Warning -ModuleName AzHealthCheck -Scope Context -Times 1 -Exactly -ParameterFilter { $Message -like "*pattern 'rg-nothing-*'*" }
+        }
+        It 'warns about the tag that no resource group carries' {
+            Should -Invoke Write-Warning -ModuleName AzHealthCheck -Scope Context -Times 1 -Exactly -ParameterFilter { $Message -like "*tag 'Environment' = 'Nowhere'*" }
+        }
+        It 'does not warn about the entries that matched, whatever their case' {
+            Should -Invoke Write-Warning -ModuleName AzHealthCheck -Scope Context -Times 3 -Exactly
+        }
+    }
+    Context 'No production scope' {
+        BeforeAll {
+            Register-AhcFictitiousTenant -ModuleName AzHealthCheck
+            Mock Write-Warning { } -ModuleName AzHealthCheck
+            InModuleScope AzHealthCheck { Invoke-AhcCollection -Settings @{} | Out-Null }
+        }
+        It 'writes no warning' {
+            Should -Invoke Write-Warning -ModuleName AzHealthCheck -Scope Context -Times 0 -Exactly
+        }
+    }
+}
+
 Describe 'Test-AhcProductionResourceGroup' {
     BeforeAll {
         . $PSScriptRoot/helpers/AzStubs.ps1

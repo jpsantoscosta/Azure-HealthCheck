@@ -91,5 +91,7 @@ foreach ($sub in $subscriptions) {
     )
 }
 
+Write-AhcProductionScopeWarning -Production $results.Context.Settings.Production -Subscriptions $subscriptions -ResourceGroups $results.ResourceGroups.ToArray()
+
 $results
 }

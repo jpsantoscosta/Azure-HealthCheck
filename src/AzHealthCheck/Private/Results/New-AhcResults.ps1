@@ -47,5 +47,7 @@ foreach ($key in @($Settings.Keys)) { $effective[$key] = $Settings[$key] }
     SubStats    = New-Object 'System.Collections.Generic.List[object]'
     NotAssessed = New-Object 'System.Collections.Generic.List[object]'
     Evaluated   = @{}
+    # Every resource group read, for the production scope warnings.
+    ResourceGroups = New-Object 'System.Collections.Generic.List[object]'
 }
 }

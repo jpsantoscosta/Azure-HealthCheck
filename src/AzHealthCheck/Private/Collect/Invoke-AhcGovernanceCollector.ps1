@@ -36,6 +36,9 @@ if (-not $rgReadFailed -and -not $lockReadFailed) { Add-AhcEvaluated -Results $R
 if (-not $rgReadFailed) { Add-AhcEvaluated -Results $Results -CheckId 'GOV-003' -Count $rgTotalSub }
 
 foreach ($rg in $rgList) {
+    # Kept for the criteria file check after the run (Write-AhcProductionScopeWarning).
+    $Results.ResourceGroups.Add($rg)
+
     # A lock covers the group when it sits on the group itself or at subscription scope.
     # A lock on a single resource inside the group does not count. The scope comes from the lock ID.
     $rgPattern = '^/subscriptions/[^/]+/resourceGroups/' + [regex]::Escape($rg.ResourceGroupName) + '/providers/Microsoft\.Authorization/locks/'
