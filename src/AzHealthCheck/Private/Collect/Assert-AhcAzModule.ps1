@@ -17,6 +17,7 @@ param()
     'Get-AzKeyVaultKey'
     'Get-AzKeyVaultSecret'
     'Get-AzMetric'
+    'Get-AzNatGateway'
     'Get-AzNetworkInterface'
     'Get-AzNetworkSecurityGroup'
     'Get-AzPolicyAssignment'

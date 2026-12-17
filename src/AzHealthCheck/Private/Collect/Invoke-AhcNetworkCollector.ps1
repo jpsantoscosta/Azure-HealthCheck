@@ -13,11 +13,22 @@ param(
 $sid   = $Subscription.Id
 $sname = $Subscription.Name
 
-$vNets = @(Invoke-AhcRead -Results $Results -CheckIds @('NET-001') -SubscriptionId $sid -Scope 'virtualNetworks' -ScriptBlock {
+# Azure does not support a network security group on these subnets, so NET-001 skips them.
+$nsgUnsupportedSubnets = @('GatewaySubnet', 'AzureFirewallSubnet', 'AzureFirewallManagementSubnet', 'RouteServerSubnet')
+
+# NET-002 needs the subnets too: a NIC without its own group is covered by its subnet's group.
+$naBefore = $Results.NotAssessed.Count
+$vNets = @(Invoke-AhcRead -Results $Results -CheckIds @('NET-001', 'NET-002') -SubscriptionId $sid -Scope 'virtualNetworks' -ScriptBlock {
     Get-AzVirtualNetwork -ErrorAction Stop
 })
+$vnetReadOk = ($Results.NotAssessed.Count -eq $naBefore)
+
+# Subnet ID (lower case) -> whether it has a network security group.
+$subnetHasNsg = @{}
 foreach ($vnet in $vNets) {
     foreach ($subnet in $vnet.Subnets) {
+        if ($subnet.Id) { $subnetHasNsg[([string]$subnet.Id).ToLowerInvariant()] = [bool]$subnet.NetworkSecurityGroup }
+        if ($subnet.Name -in $nsgUnsupportedSubnets) { continue }
         Add-AhcEvaluated -Results $Results -CheckId 'NET-001' -Count 1
         if (-not $subnet.NetworkSecurityGroup) {
             $Results.Rows.NsgSubnetsMissing.Add([pscustomobject]@{
@@ -35,9 +46,27 @@ foreach ($vnet in $vNets) {
 $nics = @(Invoke-AhcRead -Results $Results -CheckIds @('NET-002') -SubscriptionId $sid -Scope 'networkInterfaces' -ScriptBlock {
     Get-AzNetworkInterface -ErrorAction Stop
 })
-if ($nics.Count -gt 0) { Add-AhcEvaluated -Results $Results -CheckId 'NET-002' -Count $nics.Count }
 foreach ($nic in $nics) {
-    if (-not $nic.NetworkSecurityGroup) {
+    # A private endpoint NIC takes no network security group of its own, so it is skipped.
+    if ($nic.PrivateEndpoint) { continue }
+    if ($nic.NetworkSecurityGroup) {
+        Add-AhcEvaluated -Results $Results -CheckId 'NET-002' -Count 1
+        continue
+    }
+
+    # Without a group of its own, the NIC is a finding only when its subnet has none either. A NIC
+    # whose subnet was not read is not evaluated; a failed virtual network read is already recorded.
+    $nicSubnetIds = @($nic.IpConfigurations | ForEach-Object { if ($_ -and $_.Subnet -and $_.Subnet.Id) { ([string]$_.Subnet.Id).ToLowerInvariant() } } | Select-Object -Unique)
+    $unknownSubnets = @($nicSubnetIds | Where-Object { -not $subnetHasNsg.ContainsKey($_) })
+    if ($unknownSubnets.Count -gt 0) {
+        if ($vnetReadOk) {
+            Add-AhcNotAssessed -Results $Results -CheckIds @('NET-002') -SubscriptionId $sid -Scope $nic.Name -Reason 'The subnet of this network interface was not returned by the virtual network read.'
+        }
+        continue
+    }
+    Add-AhcEvaluated -Results $Results -CheckId 'NET-002' -Count 1
+    $subnetsWithoutNsg = @($nicSubnetIds | Where-Object { -not $subnetHasNsg[$_] })
+    if ($nicSubnetIds.Count -eq 0 -or $subnetsWithoutNsg.Count -gt 0) {
         $Results.Rows.NsgNicsMissing.Add([pscustomobject]@{
             SubscriptionId   = $sid
             SubscriptionName = $sname

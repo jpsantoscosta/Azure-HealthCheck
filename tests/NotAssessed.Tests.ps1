@@ -59,7 +59,7 @@ Describe 'Checks that could not be assessed' {
         It 'marks the VM-fed checks not assessed for A and keeps the rest of A' {
             ($script:R.NotAssessed | Where-Object Scope -eq 'virtualMachines').CheckIds |
                 Should -Be @('GOV-003', 'CMP-003', 'CMP-004', 'CMP-005', 'BCR-001')
-            @($script:R.Rows.Storage | Where-Object SubscriptionId -like 'aaaaaaaa*').Count | Should -Be 2
+            @($script:R.Rows.Storage | Where-Object SubscriptionId -like 'aaaaaaaa*').Count | Should -Be 3
             $script:R.Rows.Vm.Count | Should -Be 0
         }
         It 'shows the not-assessed section in the HTML with the subscription name' {

@@ -24,7 +24,7 @@ function Get-AhcCheckMap {
     $map['STG-002'] = @{ Rows = 'Storage';            Filter = { $_.RawTls -in 'TLS1_0','TLS1_1' }; Source = 'Rows' }
     $map['STG-003'] = @{ Rows = 'Storage';            Filter = { $_.AllowBlobPublicAccess -eq $true }; Source = 'Rows' }
     $map['STG-004'] = @{ Rows = 'Storage';            Filter = { $_.SoftDeleteEnabled -eq 'Disabled' }; Source = 'Rows' }
-    $map['STG-005'] = @{ Rows = 'Storage';            Filter = { $_.PublicNetworkAccess -eq 'Allow' }; Source = 'Rows' }
+    $map['STG-005'] = @{ Rows = 'Storage';            Filter = { $_.PublicNetworkAccess -ne 'Disabled' -and $_.DefaultAction -eq 'Allow' }; Source = 'Rows' }
     $map['NET-001'] = @{ Rows = 'NsgSubnetsMissing';  Filter = $null; Source = 'Rows' }
     $map['NET-002'] = @{ Rows = 'NsgNicsMissing';     Filter = $null; Source = 'Rows' }
     $map['NET-003'] = @{ Rows = 'NsgOpenMgmtRules';   Filter = $null; Source = 'Rows' }

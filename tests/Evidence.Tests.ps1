@@ -42,9 +42,13 @@ Describe 'Evidence for the Base tenant' {
         @{ Id = 'GOV-002'; Status = 'Fail'; Evaluated = 4; Rows = 3 }
         @{ Id = 'GOV-003'; Status = 'Fail'; Evaluated = 6; Rows = 2 }
         @{ Id = 'CMP-001'; Status = 'Fail'; Evaluated = 3; Rows = 1 }
+        @{ Id = 'CMP-002'; Status = 'Fail'; Evaluated = 3; Rows = 1 }
         @{ Id = 'CMP-005'; Status = 'Fail'; Evaluated = 2; Rows = 1 }
-        @{ Id = 'STG-001'; Status = 'Info'; Evaluated = 2; Rows = 2 }
-        @{ Id = 'STG-004'; Status = 'Fail'; Evaluated = 2; Rows = 1 }
+        @{ Id = 'STG-001'; Status = 'Info'; Evaluated = 3; Rows = 3 }
+        @{ Id = 'STG-004'; Status = 'Fail'; Evaluated = 3; Rows = 1 }
+        @{ Id = 'STG-005'; Status = 'Fail'; Evaluated = 3; Rows = 1 }
+        @{ Id = 'NET-001'; Status = 'Fail'; Evaluated = 2; Rows = 1 }
+        @{ Id = 'NET-002'; Status = 'Fail'; Evaluated = 3; Rows = 1 }
         @{ Id = 'NET-003'; Status = 'Fail'; Evaluated = 1; Rows = 1 }
         @{ Id = 'BCR-001'; Status = 'Fail'; Evaluated = 2; Rows = 1 }
         @{ Id = 'SEC-002'; Status = 'Fail'; Evaluated = 2; Rows = 1 }

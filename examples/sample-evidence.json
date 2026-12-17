@@ -188,7 +188,7 @@
       "id": "CMP-002",
       "status": "Fail",
       "counts": {
-        "evaluated": 2,
+        "evaluated": 3,
         "rows": 1,
         "notAssessed": 0
       },
@@ -305,8 +305,8 @@
       "id": "STG-001",
       "status": "Info",
       "counts": {
-        "evaluated": 2,
-        "rows": 2,
+        "evaluated": 3,
+        "rows": 3,
         "notAssessed": 0
       },
       "rows": [
@@ -335,6 +335,19 @@
             "SoftDeleteEnabled": "Disabled",
             "MinimumTlsVersion": "1.0"
           }
+        },
+        {
+          "subscriptionId": "aaaaaaaa-0000-0000-0000-000000000001",
+          "resourceId": "/subscriptions/aaaaaaaa-0000-0000-0000-000000000001/resourceGroups/rg-prod-app/providers/Microsoft.Storage/storageAccounts/stprivate01",
+          "values": {
+            "SubscriptionName": "Contoso Production",
+            "ResourceGroup": "rg-prod-app",
+            "StorageAccountName": "stprivate01",
+            "Kind": "StorageV2",
+            "Replication": "Standard_LRS",
+            "SoftDeleteEnabled": "Enabled",
+            "MinimumTlsVersion": "1.2"
+          }
         }
       ],
       "notAssessed": []
@@ -343,7 +356,7 @@
       "id": "STG-002",
       "status": "Fail",
       "counts": {
-        "evaluated": 2,
+        "evaluated": 3,
         "rows": 1,
         "notAssessed": 0
       },
@@ -365,7 +378,7 @@
       "id": "STG-003",
       "status": "Fail",
       "counts": {
-        "evaluated": 2,
+        "evaluated": 3,
         "rows": 1,
         "notAssessed": 0
       },
@@ -387,7 +400,7 @@
       "id": "STG-004",
       "status": "Fail",
       "counts": {
-        "evaluated": 2,
+        "evaluated": 3,
         "rows": 1,
         "notAssessed": 0
       },
@@ -409,7 +422,7 @@
       "id": "STG-005",
       "status": "Fail",
       "counts": {
-        "evaluated": 2,
+        "evaluated": 3,
         "rows": 1,
         "notAssessed": 0
       },
@@ -421,7 +434,8 @@
             "SubscriptionName": "Contoso Production",
             "ResourceGroup": "rg-prod-data",
             "StorageAccountName": "stlegacy01",
-            "PublicNetworkAccess": "Allow"
+            "PublicNetworkAccess": "Enabled (default)",
+            "DefaultAction": "Allow"
           }
         }
       ],
@@ -453,7 +467,7 @@
       "id": "NET-002",
       "status": "Fail",
       "counts": {
-        "evaluated": 2,
+        "evaluated": 3,
         "rows": 1,
         "notAssessed": 0
       },

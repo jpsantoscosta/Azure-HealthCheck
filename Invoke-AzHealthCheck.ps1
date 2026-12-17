@@ -38,7 +38,7 @@
     v1.1.0 - Add checks: Defender for Cloud plan coverage (Standard vs Free), stopped VMs (OS-stopped but not deallocated -- still incurring compute charges), and resource tagging gaps (RGs and VMs with no tags, or missing required tags via -RequiredTags param)
     v1.2.0 - Security: public-facing resources (App Services, Storage Accounts, and SQL servers/Managed Instances with public network access enabled) and privileged identity (permanent Owner/Contributor role assignments for users and groups that should be managed via PIM)
     v1.2.1 - Fix resource lock detection, and errors and the subscriptions-with-issues count when the tenant has a single subscription
-    v1.3.0 - Superseded by the AzHealthCheck module. A lock on a subscription-level resource no longer marks every resource group as locked.
+    v1.3.0 - Superseded by the AzHealthCheck module. A lock on a subscription-level resource no longer marks every resource group as locked. Key Vault, web app, storage, network and lock checks now read what Azure returns and no longer flag protected or unsupported resources.
 #>
 
 <#
@@ -744,8 +744,28 @@ foreach ($sub in $subscriptions) {
     # Compute - Unattached Public IPs
     #-------------------------
     $pips = Get-AzPublicIpAddress -ErrorAction SilentlyContinue
+
+    # A public IP used by a NAT gateway has no IpConfiguration; only the NAT gateway refers to it.
+    # If the NAT gateways cannot be read, no address is reported for this subscription.
+    $natPipIds = @{}
+    $natReadOk = $true
+    if (@($pips | Where-Object { $_ }).Count -gt 0) {
+        try {
+            foreach ($natGw in @(Get-AzNatGateway -ErrorAction Stop)) {
+                foreach ($ref in (@($natGw.PublicIpAddresses) + @($natGw.PublicIpAddressesV6))) {
+                    if ($ref -and $ref.Id) { $natPipIds[([string]$ref.Id).ToLowerInvariant()] = $true }
+                }
+            }
+        } catch {
+            $natReadOk = $false
+            Write-Warning "Could not read NAT gateways in subscription '$sname': $($_.Exception.Message)"
+        }
+    }
+    if (-not $natReadOk) { $pips = @() }
+
     foreach ($pip in $pips) {
-        if (-not $pip.IpConfiguration) {
+        $usedByNat = $pip.Id -and $natPipIds.ContainsKey(([string]$pip.Id).ToLowerInvariant())
+        if (-not $pip.IpConfiguration -and -not $usedByNat) {
             $pipResults += [pscustomobject]@{
                 SubscriptionId   = $sid
                 SubscriptionName = $sname
@@ -776,11 +796,16 @@ foreach ($sub in $subscriptions) {
         }
 
         $allowBlobPublic   = $false
-        $publicNetwork     = ''
+        $publicNetwork     = $null
+        $defaultAction     = ''
         $softDeleteState   = 'Unknown'
         $riskCategory      = 'None'
 
-        try { $publicNetwork = $st.NetworkRuleSet.DefaultAction } catch { }
+        # Public network access and the firewall default action are separate settings. An unset
+        # public network access means Enabled.
+        try { $publicNetwork = $st.PublicNetworkAccess } catch { }
+        if (-not $publicNetwork) { $publicNetwork = 'Enabled (default)' }
+        try { $defaultAction = [string]$st.NetworkRuleSet.DefaultAction } catch { }
         try { $allowBlobPublic = $st.AllowBlobPublicAccess } catch { }
 
         try {
@@ -816,7 +841,8 @@ foreach ($sub in $subscriptions) {
             MinimumTlsVersion     = $friendlyTls
             AllowBlobPublicAccess = $allowBlobPublic
             SoftDeleteEnabled     = $softDeleteState
-            PublicNetworkAccess   = $publicNetwork
+            PublicNetworkAccess   = [string]$publicNetwork
+            DefaultAction         = $defaultAction
             RiskCategory          = $riskCategory
             RawTls                = $rawTls
         }
@@ -927,9 +953,20 @@ foreach ($sub in $subscriptions) {
     #-------------------------
     # Network - NSG coverage & exposed ports
     #-------------------------
-    $vNets = Get-AzVirtualNetwork -ErrorAction SilentlyContinue
+    # Azure does not support a network security group on these subnets, so they are not checked.
+    $nsgUnsupportedSubnets = @('GatewaySubnet', 'AzureFirewallSubnet', 'AzureFirewallManagementSubnet', 'RouteServerSubnet')
+    # Subnet ID (lower case) -> whether it has a network security group, for the NIC check below.
+    $subnetHasNsg = @{}
+    $vNets = @()
+    $vnetReadOk = $true
+    try { $vNets = @(Get-AzVirtualNetwork -ErrorAction Stop) } catch {
+        $vnetReadOk = $false
+        Write-Warning "Could not read virtual networks in subscription '$sname': $($_.Exception.Message)"
+    }
     foreach ($vnet in $vNets) {
         foreach ($subnet in $vnet.Subnets) {
+            if ($subnet.Id) { $subnetHasNsg[([string]$subnet.Id).ToLowerInvariant()] = [bool]$subnet.NetworkSecurityGroup }
+            if ($subnet.Name -in $nsgUnsupportedSubnets) { continue }
             if (-not $subnet.NetworkSecurityGroup) {
                 $nsgSubnetsMissing += [pscustomobject]@{
                     SubscriptionId   = $sid
@@ -944,14 +981,26 @@ foreach ($sub in $subscriptions) {
 
     $nics = Get-AzNetworkInterface -ErrorAction SilentlyContinue
     foreach ($nic in $nics) {
-        if (-not $nic.NetworkSecurityGroup) {
-            $nsgNicsMissing += [pscustomobject]@{
-                SubscriptionId   = $sid
-                SubscriptionName = $sname
-                ResourceGroup    = $nic.ResourceGroupName
-                NicName          = $nic.Name
-                Location         = $nic.Location
-            }
+        # A private endpoint NIC takes no network security group of its own, so it is skipped.
+        if ($nic.PrivateEndpoint) { continue }
+        if ($nic.NetworkSecurityGroup) { continue }
+
+        # Without a group of its own, the NIC is a finding only when its subnet has none either.
+        $nicSubnetIds = @($nic.IpConfigurations | ForEach-Object { if ($_ -and $_.Subnet -and $_.Subnet.Id) { ([string]$_.Subnet.Id).ToLowerInvariant() } } | Select-Object -Unique)
+        $unknownSubnets = @($nicSubnetIds | Where-Object { -not $subnetHasNsg.ContainsKey($_) })
+        if ($unknownSubnets.Count -gt 0) {
+            if ($vnetReadOk) { Write-Warning "Could not read the subnet of network interface '$($nic.Name)' in subscription '$sname'." }
+            continue
+        }
+        $subnetsWithoutNsg = @($nicSubnetIds | Where-Object { -not $subnetHasNsg[$_] })
+        if ($nicSubnetIds.Count -gt 0 -and $subnetsWithoutNsg.Count -eq 0) { continue }
+
+        $nsgNicsMissing += [pscustomobject]@{
+            SubscriptionId   = $sid
+            SubscriptionName = $sname
+            ResourceGroup    = $nic.ResourceGroupName
+            NicName          = $nic.Name
+            Location         = $nic.Location
         }
     }
 
@@ -1400,7 +1449,7 @@ $totalTaggingGaps   = ($taggingGapResults | Measure-Object).Count
 $totalPublicAppServices = ($publicAppServiceResults | Measure-Object).Count
 $totalPublicSql         = ($publicSqlResults        | Measure-Object).Count
 $totalPublicFacing      = $totalPublicAppServices + $totalPublicSql +
-                          ($storageResults | Where-Object { $_.PublicNetworkAccess -eq 'Allow' } | Measure-Object).Count
+                          ($storageResults | Where-Object { $_.PublicNetworkAccess -ne 'Disabled' -and $_.DefaultAction -eq 'Allow' } | Measure-Object).Count
 $totalPrivIdentity      = ($privIdentityResults | Measure-Object).Count
 
 $securityMetrics = @(
@@ -2004,7 +2053,7 @@ foreach ($sub in $subscriptions) {
     $taggingGapSub    = $taggingGapResults      | Where-Object { $_.SubscriptionId -eq $sid }
     $publicAppSub     = $publicAppServiceResults | Where-Object { $_.SubscriptionId -eq $sid }
     $publicSqlSub     = $publicSqlResults        | Where-Object { $_.SubscriptionId -eq $sid }
-    $publicStorageSub = $storageResults          | Where-Object { $_.SubscriptionId -eq $sid -and $_.PublicNetworkAccess -eq 'Allow' }
+    $publicStorageSub = $storageResults          | Where-Object { $_.SubscriptionId -eq $sid -and $_.PublicNetworkAccess -ne 'Disabled' -and $_.DefaultAction -eq 'Allow' }
     $privIdentitySub2 = $privIdentityResults     | Where-Object { $_.SubscriptionId -eq $sid }
 
     $stats         = $subStats | Where-Object { $_.Id -eq $sid }
@@ -2023,7 +2072,7 @@ foreach ($sub in $subscriptions) {
 
     $storageSubDisplay = $storageSub | Select-Object `
         SubscriptionId, SubscriptionName, ResourceGroup, StorageAccountName, Location, Kind, Replication, `
-        MinimumTlsVersion, AllowBlobPublicAccess, SoftDeleteEnabled, PublicNetworkAccess, RiskCategory
+        MinimumTlsVersion, AllowBlobPublicAccess, SoftDeleteEnabled, PublicNetworkAccess, DefaultAction, RiskCategory
 
     $kvSubDisplay = $kvSub | Select-Object `
         SubscriptionId, SubscriptionName, ResourceGroup, VaultName, Location, SoftDelete, PurgeProtection
@@ -2046,7 +2095,7 @@ foreach ($sub in $subscriptions) {
 
     $publicAppSubDisplay     = $publicAppSub     | Select-Object SubscriptionId, SubscriptionName, ResourceGroup, AppServiceName, Location, Kind, PublicNetworkAccess
     $publicSqlSubDisplay     = $publicSqlSub     | Select-Object SubscriptionId, SubscriptionName, ResourceGroup, ResourceType, Name, Location, PublicNetworkAccess
-    $publicStorageSubDisplay = $publicStorageSub | Select-Object SubscriptionId, SubscriptionName, ResourceGroup, StorageAccountName, Location, Kind, PublicNetworkAccess
+    $publicStorageSubDisplay = $publicStorageSub | Select-Object SubscriptionId, SubscriptionName, ResourceGroup, StorageAccountName, Location, Kind, PublicNetworkAccess, DefaultAction
     $privIdentitySubDisplay  = $privIdentitySub2 | Select-Object SubscriptionId, SubscriptionName, PrincipalName, PrincipalType, PrincipalId, Role, Scope
 
     $sidSafe = SafeHtmlId -Id $sid
@@ -2093,7 +2142,7 @@ foreach ($sub in $subscriptions) {
     $publicSqlNote = "Note: SQL logical servers where publicNetworkAccess is not Disabled, and Managed Instances where publicDataEndpointEnabled is true, are listed here."
     $publicSqlHtml = $publicSqlHtml + (New-NoteHtml -Text $publicSqlNote)
 
-    $publicStorageNote = "Note: Storage Accounts where the network firewall default action is 'Allow' (no IP or VNet rules applied) are listed here. This is separate from blob-level public access."
+    $publicStorageNote = "Note: Storage Accounts where public network access is not 'Disabled' and the network firewall default action is 'Allow' (no IP or VNet rules applied) are listed here. This is separate from blob-level public access."
     $publicStorageHtml = $publicStorageHtml + (New-NoteHtml -Text $publicStorageNote)
 
     $privIdentityNote = "Note: Only permanent direct role assignments for users and groups are returned here. PIM-eligible (not yet activated) assignments do not appear as permanent assignments and are not listed. Service principals and managed identities are excluded."

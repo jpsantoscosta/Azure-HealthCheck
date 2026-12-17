@@ -142,7 +142,7 @@
       "ncsc": [],
       "ncscNotApplicable": true,
       "mcsb": null,
-      "criterion": "Checks for public IP addresses that are not associated with a network interface, load balancer, gateway or other resource.",
+      "criterion": "Checks for public IP addresses that are not associated with a network interface, load balancer, gateway, NAT gateway or other resource.",
       "justification": "Azure charges a nominal fee for each public IPv4 address that exists, whether or not anything uses it.",
       "recommendation": "Check that no DNS record or firewall rule refers to each listed address, then delete it.",
       "references": [
@@ -372,7 +372,7 @@
       ],
       "ncscNotApplicable": false,
       "mcsb": "NS-2",
-      "criterion": "Checks whether the firewall default action of each storage account allows traffic from all networks.",
+      "criterion": "Checks whether each storage account accepts traffic from all networks. This is the case when public network access is not set to Disabled and the firewall default action is Allow. An account with no public network access value is treated as Enabled.",
       "justification": "The account can be reached from any network, so anyone who holds a valid account key or shared access signature can use it from anywhere.",
       "recommendation": "Set the default action to Deny and list the virtual networks or IP ranges that need access. For accounts that hold sensitive data, use private endpoints and disable public network access.",
       "references": [
@@ -382,7 +382,8 @@
         "SubscriptionName",
         "ResourceGroup",
         "StorageAccountName",
-        "PublicNetworkAccess"
+        "PublicNetworkAccess",
+        "DefaultAction"
       ]
     },
     {
@@ -397,7 +398,7 @@
       ],
       "ncscNotApplicable": false,
       "mcsb": "NS-1",
-      "criterion": "Checks whether each subnet has a network security group associated with it.",
+      "criterion": "Checks whether each subnet has a network security group associated with it. Azure does not support a group on GatewaySubnet, AzureFirewallSubnet, AzureFirewallManagementSubnet or RouteServerSubnet, so these subnets are not checked.",
       "justification": "A network security group filters traffic to and from a subnet by rule. Without one, no rule at subnet level limits the traffic that reaches the machines in the subnet.",
       "recommendation": "Associate a network security group with each listed subnet, starting from a rule set that denies inbound traffic you have not allowed.",
       "references": [
@@ -423,9 +424,9 @@
       ],
       "ncscNotApplicable": false,
       "mcsb": "NS-1",
-      "criterion": "Checks whether each network interface has a network security group applied directly to it.",
+      "criterion": "Checks whether each network interface has a network security group, either on the interface or on its subnet. Private endpoint interfaces are not checked.",
       "justification": "A group on a network interface filters traffic for that one machine. Where neither the interface nor its subnet has a group, nothing filters traffic to the machine.",
-      "recommendation": "Use the subnet-level group as the main control, and add an interface-level group only for a machine that needs different rules. Fix any interface that has no group at either level.",
+      "recommendation": "Associate a network security group with the subnet of each listed interface. Add a group on the interface itself only for a machine that needs different rules.",
       "references": [
         "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview"
       ],

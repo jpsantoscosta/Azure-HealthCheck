@@ -36,11 +36,16 @@ foreach ($st in $storageAccounts) {
     }
 
     $allowBlobPublic   = $false
-    $publicNetwork     = ''
+    $publicNetwork     = $null
+    $defaultAction     = ''
     $softDeleteState   = 'Unknown'
     $riskCategory      = 'None'
 
-    try { $publicNetwork = $st.NetworkRuleSet.DefaultAction } catch { }
+    # Public network access and the firewall default action are separate settings. An unset
+    # public network access means Enabled.
+    try { $publicNetwork = $st.PublicNetworkAccess } catch { }
+    if (-not $publicNetwork) { $publicNetwork = 'Enabled (default)' }
+    try { $defaultAction = [string]$st.NetworkRuleSet.DefaultAction } catch { }
     try { $allowBlobPublic = $st.AllowBlobPublicAccess } catch { }
 
     # A failed read is recorded and the account row is kept. If either read failed the state is
@@ -88,7 +93,8 @@ foreach ($st in $storageAccounts) {
         MinimumTlsVersion     = $friendlyTls
         AllowBlobPublicAccess = $allowBlobPublic
         SoftDeleteEnabled     = $softDeleteState
-        PublicNetworkAccess   = $publicNetwork
+        PublicNetworkAccess   = [string]$publicNetwork
+        DefaultAction         = $defaultAction
         RiskCategory          = $riskCategory
         RawTls                = $rawTls
         ResourceId            = $st.Id

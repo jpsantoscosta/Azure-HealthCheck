@@ -286,9 +286,25 @@ foreach ($disk in $disks) {
 $pips = @(Invoke-AhcRead -Results $Results -CheckIds @('CMP-002') -SubscriptionId $sid -Scope 'publicIPAddresses' -ScriptBlock {
     Get-AzPublicIpAddress -ErrorAction Stop
 })
+# A public IP used by a NAT gateway has no IpConfiguration; only the NAT gateway refers to it. If the
+# NAT gateways cannot be read, CMP-002 is not assessed for this subscription and no address is listed.
+$natPipIds = @{}
+if ($pips.Count -gt 0) {
+    $naBefore = $Results.NotAssessed.Count
+    $natGateways = @(Invoke-AhcRead -Results $Results -CheckIds @('CMP-002') -SubscriptionId $sid -Scope 'natGateways' -ScriptBlock {
+        Get-AzNatGateway -ErrorAction Stop
+    })
+    if ($Results.NotAssessed.Count -ne $naBefore) { $pips = @() }
+    foreach ($natGw in $natGateways) {
+        foreach ($ref in (@($natGw.PublicIpAddresses) + @($natGw.PublicIpAddressesV6))) {
+            if ($ref -and $ref.Id) { $natPipIds[([string]$ref.Id).ToLowerInvariant()] = $true }
+        }
+    }
+}
 if ($pips.Count -gt 0) { Add-AhcEvaluated -Results $Results -CheckId 'CMP-002' -Count $pips.Count }
 foreach ($pip in $pips) {
-    if (-not $pip.IpConfiguration) {
+    $usedByNat = $pip.Id -and $natPipIds.ContainsKey(([string]$pip.Id).ToLowerInvariant())
+    if (-not $pip.IpConfiguration -and -not $usedByNat) {
         $Results.Rows.Pip.Add([pscustomobject]@{
             SubscriptionId   = $sid
             SubscriptionName = $sname

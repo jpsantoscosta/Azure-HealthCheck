@@ -403,9 +403,9 @@ body {
   <div class='card-title'>Storage risks</div>
   <div class='card-value'><span id='summary-storage-value'>1</span></div>
   <div class='card-sub'>
-    <span class='bad'><span id='summary-storage-bad'>50</span>% affected</span>
+    <span class='bad'><span id='summary-storage-bad'>33</span>% affected</span>
     &nbsp;&middot;&nbsp;
-    <span class='good'><span id='summary-storage-good'>50</span>% ok</span>
+    <span class='good'><span id='summary-storage-good'>67</span>% ok</span>
   </div>
 </div>
 </div>
@@ -606,14 +606,14 @@ body {
 <div class='table-title'>Security - Storage Accounts with no network firewall (DefaultAction: Allow)</div>
 <div class='empty'>&#10003; No rows to display for this section.</div>
 </div>
-<div class='empty' style='margin-top:4px;'>Note: Storage Accounts where the network firewall default action is &#39;Allow&#39; (no IP or VNet rules applied) are listed here. This is separate from blob-level public access.</div>
+<div class='empty' style='margin-top:4px;'>Note: Storage Accounts where public network access is not &#39;Disabled&#39; and the network firewall default action is &#39;Allow&#39; (no IP or VNet rules applied) are listed here. This is separate from blob-level public access.</div>
 <div class='table-wrap'>
 <div class='table-title'>Security - Permanent Owner/Contributor assignments (users/groups without PIM)</div>
 <div class='empty'>&#10003; No rows to display for this section.</div>
 </div>
 <div class='empty' style='margin-top:4px;'>Note: Only permanent direct role assignments for users and groups are returned here. PIM-eligible (not yet activated) assignments do not appear as permanent assignments and are not listed. Service principals and managed identities are excluded.</div>
 </div>
-<div class='section sub-section' data-subscription-id='aaaaaaaa-0000-0000-0000-000000000001' data-rg-no-locks='2' data-rg-total='3' data-vm-no-backup='1' data-vm-total='2' data-storage-risks='1' data-storage-total='2' data-has-issue='1'>
+<div class='section sub-section' data-subscription-id='aaaaaaaa-0000-0000-0000-000000000001' data-rg-no-locks='2' data-rg-total='3' data-vm-no-backup='1' data-vm-total='2' data-storage-risks='1' data-storage-total='3' data-has-issue='1'>
 <div class='sub-header'><strong>Subscription:</strong> Contoso Production</div>
 <div class='sub-meta'>aaaaaaaa-0000-0000-0000-000000000001</div>
 <div class='sub-metrics'>
@@ -799,6 +799,7 @@ body {
 <th>AllowBlobPublicAccess</th>
 <th>SoftDeleteEnabled</th>
 <th>PublicNetworkAccess</th>
+<th>DefaultAction</th>
 <th>RiskCategory</th>
 </tr></thead>
 <tbody>
@@ -812,6 +813,7 @@ body {
 <td>Standard_GRS</td>
 <td>1.2</td>
 <td>False</td>
+<td>Enabled</td>
 <td>Enabled</td>
 <td>Deny</td>
 <td>None</td>
@@ -827,8 +829,24 @@ body {
 <td>1.0</td>
 <td>True</td>
 <td>Disabled</td>
+<td>Enabled (default)</td>
 <td>Allow</td>
 <td>TLS &lt; 1.2; Blob public access</td>
+</tr>
+<tr>
+<td>aaaaaaaa-0000-0000-0000-000000000001</td>
+<td>Contoso Production</td>
+<td>rg-prod-app</td>
+<td>stprivate01</td>
+<td>uksouth</td>
+<td>StorageV2</td>
+<td>Standard_LRS</td>
+<td>1.2</td>
+<td>False</td>
+<td>Enabled</td>
+<td>Disabled</td>
+<td>Allow</td>
+<td>None</td>
 </tr>
 </tbody></table></div></div>
 
@@ -1160,6 +1178,7 @@ body {
 <th>Location</th>
 <th>Kind</th>
 <th>PublicNetworkAccess</th>
+<th>DefaultAction</th>
 </tr></thead>
 <tbody>
 <tr>
@@ -1169,10 +1188,11 @@ body {
 <td>stlegacy01</td>
 <td>uksouth</td>
 <td>Storage</td>
+<td>Enabled (default)</td>
 <td>Allow</td>
 </tr>
 </tbody></table></div></div>
-<div class='empty' style='margin-top:4px;'>Note: Storage Accounts where the network firewall default action is &#39;Allow&#39; (no IP or VNet rules applied) are listed here. This is separate from blob-level public access.</div>
+<div class='empty' style='margin-top:4px;'>Note: Storage Accounts where public network access is not &#39;Disabled&#39; and the network firewall default action is &#39;Allow&#39; (no IP or VNet rules applied) are listed here. This is separate from blob-level public access.</div>
 <div class='table-wrap'>
 <div class='table-header'><div class='table-title'>Security - Permanent Owner/Contributor assignments (users/groups without PIM)</div><button type='button' class='export-btn' data-table-id='privid-aaaaaaaa-0000-0000-0000-000000000001'>Export CSV</button></div>
 <div class='table-scroll'><table id='privid-aaaaaaaa-0000-0000-0000-000000000001'>

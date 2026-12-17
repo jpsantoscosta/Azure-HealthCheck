@@ -39,5 +39,6 @@ function global:Get-AzDiagnosticSetting { [CmdletBinding()] param($ResourceId) t
 function global:Get-AzResource { [CmdletBinding()] param($ResourceType, [switch]$ExpandProperties) throw 'Get-AzResource stub called without a mock' }
 function global:Get-AzPolicyAssignment { [CmdletBinding()] param($Scope) throw 'Get-AzPolicyAssignment stub called without a mock' }
 function global:Get-AzSecurityPricing { [CmdletBinding()] param() throw 'Get-AzSecurityPricing stub called without a mock' }
+function global:Get-AzNatGateway { [CmdletBinding()] param([string]$ResourceGroupName, [string]$Name) throw 'Get-AzNatGateway stub called without a mock' }
 function global:Get-AzWebApp { [CmdletBinding()] param() throw 'Get-AzWebApp stub called without a mock' }
 function global:Get-AzRoleAssignment { [CmdletBinding()] param($Scope) throw 'Get-AzRoleAssignment stub called without a mock' }

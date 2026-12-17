@@ -96,22 +96,46 @@ function New-AhcFixtureData {
                 PublicIpAllocationMethod = 'Static'; Sku = [pscustomobject]@{ Name = 'Standard' }; IpAddress = '20.0.0.10'
                 Id = (& $resId $a 'rg-prod-data' 'Microsoft.Network' 'publicIPAddresses' 'pip-orphan01')
             }
+            # Used by a NAT gateway: Az gives it no IpConfiguration, and only the NAT gateway refers to it.
+            [pscustomobject]@{
+                Name = 'pip-natgw01'; ResourceGroupName = 'rg-prod-app'; Location = $loc
+                IpConfiguration = $null
+                PublicIpAllocationMethod = 'Static'; Sku = [pscustomobject]@{ Name = 'Standard' }; IpAddress = '20.0.0.11'
+                Id = (& $resId $a 'rg-prod-app' 'Microsoft.Network' 'publicIPAddresses' 'pip-natgw01')
+            }
+        )
+        # The reference is lower case on purpose: Azure does not guarantee the same casing of an ID everywhere.
+        NatGateways = @(
+            [pscustomobject]@{
+                Name = 'natgw-prod'; ResourceGroupName = 'rg-prod-app'; Location = $loc
+                Id = (& $resId $a 'rg-prod-app' 'Microsoft.Network' 'natGateways' 'natgw-prod')
+                PublicIpAddresses   = @([pscustomobject]@{ Id = (& $resId $a 'rg-prod-app' 'Microsoft.Network' 'publicIPAddresses' 'pip-natgw01').ToLowerInvariant() })
+                PublicIpAddressesV6 = @()
+            }
         )
         StorageAccounts = @(
             [pscustomobject]@{
                 StorageAccountName = 'stprodapp01'; ResourceGroupName = 'rg-prod-app'; Location = $loc; Kind = 'StorageV2'
                 Sku = [pscustomobject]@{ Name = 'Standard_GRS' }; MinimumTlsVersion = 'TLS1_2'; AllowBlobPublicAccess = $false
-                NetworkRuleSet = [pscustomobject]@{ DefaultAction = 'Deny' }
+                PublicNetworkAccess = 'Enabled'; NetworkRuleSet = [pscustomobject]@{ DefaultAction = 'Deny' }
                 Id = (& $resId $a 'rg-prod-app' 'Microsoft.Storage' 'storageAccounts' 'stprodapp01')
             }
             [pscustomobject]@{
                 StorageAccountName = 'stlegacy01'; ResourceGroupName = 'rg-prod-data'; Location = $loc; Kind = 'Storage'
                 Sku = [pscustomobject]@{ Name = 'Standard_LRS' }; MinimumTlsVersion = 'TLS1_0'; AllowBlobPublicAccess = $true
-                NetworkRuleSet = [pscustomobject]@{ DefaultAction = 'Allow' }
+                # An older account: Az returns no public network access value, which Azure treats as Enabled.
+                PublicNetworkAccess = $null; NetworkRuleSet = [pscustomobject]@{ DefaultAction = 'Allow' }
                 Id = (& $resId $a 'rg-prod-data' 'Microsoft.Storage' 'storageAccounts' 'stlegacy01')
             }
+            # Public network access is off, so the firewall default action of Allow opens nothing.
+            [pscustomobject]@{
+                StorageAccountName = 'stprivate01'; ResourceGroupName = 'rg-prod-app'; Location = $loc; Kind = 'StorageV2'
+                Sku = [pscustomobject]@{ Name = 'Standard_LRS' }; MinimumTlsVersion = 'TLS1_2'; AllowBlobPublicAccess = $false
+                PublicNetworkAccess = 'Disabled'; NetworkRuleSet = [pscustomobject]@{ DefaultAction = 'Allow' }
+                Id = (& $resId $a 'rg-prod-app' 'Microsoft.Storage' 'storageAccounts' 'stprivate01')
+            }
         )
-        SoftDelete = @{ stprodapp01 = $true; stlegacy01 = $false }
+        SoftDelete = @{ stprodapp01 = $true; stlegacy01 = $false; stprivate01 = $true }
         # Real Az shape: the vault list returns identity items without the protection flags; the
         # flags come from Get-AzKeyVault -VaultName -ResourceGroupName (KvDetails).
         KeyVaults = @(
@@ -145,12 +169,26 @@ function New-AhcFixtureData {
                 Subnets = @(
                     [pscustomobject]@{ Name = 'snet-app';    Id = ((& $resId $a 'rg-prod-app' 'Microsoft.Network' 'virtualNetworks' 'vnet-prod') + '/subnets/snet-app');    NetworkSecurityGroup = [pscustomobject]@{ Id = (& $resId $a 'rg-prod-app' 'Microsoft.Network' 'networkSecurityGroups' 'nsg-app') } }
                     [pscustomobject]@{ Name = 'snet-legacy'; Id = ((& $resId $a 'rg-prod-app' 'Microsoft.Network' 'virtualNetworks' 'vnet-prod') + '/subnets/snet-legacy'); NetworkSecurityGroup = $null }
+                    # Azure does not support a network security group on these subnets, so NET-001 skips them.
+                    [pscustomobject]@{ Name = 'GatewaySubnet';       Id = ((& $resId $a 'rg-prod-app' 'Microsoft.Network' 'virtualNetworks' 'vnet-prod') + '/subnets/GatewaySubnet');       NetworkSecurityGroup = $null }
+                    [pscustomobject]@{ Name = 'AzureFirewallSubnet'; Id = ((& $resId $a 'rg-prod-app' 'Microsoft.Network' 'virtualNetworks' 'vnet-prod') + '/subnets/AzureFirewallSubnet'); NetworkSecurityGroup = $null }
                 )
             }
         )
+        # Each NIC names its subnet in IpConfigurations[].Subnet.Id. NET-002 is a finding only when neither the
+        # NIC nor its subnet has a network security group, and private endpoint NICs are skipped.
         Nics = @(
-            [pscustomobject]@{ Name = 'nic-app01';    ResourceGroupName = 'rg-prod-app';  Location = $loc; Id = (& $resId $a 'rg-prod-app'  'Microsoft.Network' 'networkInterfaces' 'nic-app01');    NetworkSecurityGroup = [pscustomobject]@{ Id = (& $resId $a 'rg-prod-app' 'Microsoft.Network' 'networkSecurityGroups' 'nsg-app') } }
-            [pscustomobject]@{ Name = 'nic-legacy01'; ResourceGroupName = 'rg-prod-data'; Location = $loc; Id = (& $resId $a 'rg-prod-data' 'Microsoft.Network' 'networkInterfaces' 'nic-legacy01'); NetworkSecurityGroup = $null }
+            [pscustomobject]@{ Name = 'nic-app01';    ResourceGroupName = 'rg-prod-app';  Location = $loc; Id = (& $resId $a 'rg-prod-app'  'Microsoft.Network' 'networkInterfaces' 'nic-app01');    NetworkSecurityGroup = [pscustomobject]@{ Id = (& $resId $a 'rg-prod-app' 'Microsoft.Network' 'networkSecurityGroups' 'nsg-app') }; PrivateEndpoint = $null
+                IpConfigurations = @([pscustomobject]@{ Name = 'ipconfig1'; Subnet = [pscustomobject]@{ Id = ((& $resId $a 'rg-prod-app' 'Microsoft.Network' 'virtualNetworks' 'vnet-prod') + '/subnets/snet-app') } }) }
+            [pscustomobject]@{ Name = 'nic-legacy01'; ResourceGroupName = 'rg-prod-data'; Location = $loc; Id = (& $resId $a 'rg-prod-data' 'Microsoft.Network' 'networkInterfaces' 'nic-legacy01'); NetworkSecurityGroup = $null; PrivateEndpoint = $null
+                IpConfigurations = @([pscustomobject]@{ Name = 'ipconfig1'; Subnet = [pscustomobject]@{ Id = ((& $resId $a 'rg-prod-app' 'Microsoft.Network' 'virtualNetworks' 'vnet-prod') + '/subnets/snet-legacy') } }) }
+            # No NSG of its own, but its subnet has one: not a finding.
+            [pscustomobject]@{ Name = 'nic-app02';    ResourceGroupName = 'rg-prod-app';  Location = $loc; Id = (& $resId $a 'rg-prod-app'  'Microsoft.Network' 'networkInterfaces' 'nic-app02');    NetworkSecurityGroup = $null; PrivateEndpoint = $null
+                IpConfigurations = @([pscustomobject]@{ Name = 'ipconfig1'; Subnet = [pscustomobject]@{ Id = ((& $resId $a 'rg-prod-app' 'Microsoft.Network' 'virtualNetworks' 'vnet-prod') + '/subnets/snet-app') } }) }
+            # A private endpoint NIC in a subnet without an NSG: skipped.
+            [pscustomobject]@{ Name = 'pe-kv-prod-app.nic'; ResourceGroupName = 'rg-prod-app'; Location = $loc; Id = (& $resId $a 'rg-prod-app' 'Microsoft.Network' 'networkInterfaces' 'pe-kv-prod-app.nic'); NetworkSecurityGroup = $null
+                PrivateEndpoint = [pscustomobject]@{ Id = (& $resId $a 'rg-prod-app' 'Microsoft.Network' 'privateEndpoints' 'pe-kv-prod-app') }
+                IpConfigurations = @([pscustomobject]@{ Name = 'privateEndpointIpConfig'; Subnet = [pscustomobject]@{ Id = ((& $resId $a 'rg-prod-app' 'Microsoft.Network' 'virtualNetworks' 'vnet-prod') + '/subnets/snet-legacy') } }) }
         )
         Nsgs = @(
             [pscustomobject]@{
@@ -231,6 +269,7 @@ function New-AhcFixtureData {
         BackupItems       = @()
         Disks             = @()
         PublicIps         = @()
+        NatGateways       = @()
         StorageAccounts   = @()
         SoftDelete        = @{}
         KeyVaults         = @()
@@ -332,6 +371,12 @@ function Register-AhcFictitiousTenant {
     } @m
     Mock Get-AzDisk { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].Disks } @m
     Mock Get-AzPublicIpAddress { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].PublicIps } @m
+    Mock Get-AzNatGateway {
+        if ($global:AhcFixtureData.Variants -contains 'NatReadDenied' -and $global:AhcFixtureSubscriptionId -like 'aaaaaaaa*') {
+            throw 'AuthorizationFailed: the client does not have authorization to perform action Microsoft.Network/natGateways/read'
+        }
+        $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].NatGateways
+    } @m
     Mock Get-AzStorageAccount { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].StorageAccounts } @m
     Mock Get-AzStorageBlobServiceProperty {
         $on = $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].SoftDelete[$AccountName]
@@ -359,7 +404,12 @@ function Register-AhcFictitiousTenant {
     } @m
     Mock Get-AzKeyVaultCertificate { foreach ($o in @($global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].KvCerts[$VaultName])) { if ($null -ne $o) { $o } } } @m
     Mock Get-AzKeyVaultKey { foreach ($o in @($global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].KvKeys[$VaultName])) { if ($null -ne $o) { $o } } } @m
-    Mock Get-AzVirtualNetwork { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].VNets } @m
+    Mock Get-AzVirtualNetwork {
+        if ($global:AhcFixtureData.Variants -contains 'VNetReadDenied' -and $global:AhcFixtureSubscriptionId -like 'aaaaaaaa*') {
+            throw 'AuthorizationFailed: the client does not have authorization to perform action Microsoft.Network/virtualNetworks/read'
+        }
+        $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].VNets
+    } @m
     Mock Get-AzNetworkInterface { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].Nics } @m
     Mock Get-AzNetworkSecurityGroup { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].Nsgs } @m
     Mock Get-AzDiagnosticSetting { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].DiagSettings } @m

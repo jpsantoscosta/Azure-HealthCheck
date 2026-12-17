@@ -120,7 +120,7 @@ $totalTaggingGaps   = ($taggingGapResults | Measure-Object).Count
 $totalPublicAppServices = ($publicAppServiceResults | Measure-Object).Count
 $totalPublicSql         = ($publicSqlResults        | Measure-Object).Count
 $totalPublicFacing      = $totalPublicAppServices + $totalPublicSql +
-                          ($storageResults | Where-Object { $_.PublicNetworkAccess -eq 'Allow' } | Measure-Object).Count
+                          ($storageResults | Where-Object { $_.PublicNetworkAccess -ne 'Disabled' -and $_.DefaultAction -eq 'Allow' } | Measure-Object).Count
 $totalPrivIdentity      = ($privIdentityResults | Measure-Object).Count
 
 $securityMetrics = @(
@@ -753,7 +753,7 @@ foreach ($sub in $subscriptions) {
     $taggingGapSub    = $taggingGapResults      | Where-Object { $_.SubscriptionId -eq $sid }
     $publicAppSub     = $publicAppServiceResults | Where-Object { $_.SubscriptionId -eq $sid }
     $publicSqlSub     = $publicSqlResults        | Where-Object { $_.SubscriptionId -eq $sid }
-    $publicStorageSub = $storageResults          | Where-Object { $_.SubscriptionId -eq $sid -and $_.PublicNetworkAccess -eq 'Allow' }
+    $publicStorageSub = $storageResults          | Where-Object { $_.SubscriptionId -eq $sid -and $_.PublicNetworkAccess -ne 'Disabled' -and $_.DefaultAction -eq 'Allow' }
     $privIdentitySub2 = $privIdentityResults     | Where-Object { $_.SubscriptionId -eq $sid }
 
     $stats         = $subStats | Where-Object { $_.Id -eq $sid }
@@ -772,7 +772,7 @@ foreach ($sub in $subscriptions) {
 
     $storageSubDisplay = $storageSub | Select-Object `
         SubscriptionId, SubscriptionName, ResourceGroup, StorageAccountName, Location, Kind, Replication, `
-        MinimumTlsVersion, AllowBlobPublicAccess, SoftDeleteEnabled, PublicNetworkAccess, RiskCategory
+        MinimumTlsVersion, AllowBlobPublicAccess, SoftDeleteEnabled, PublicNetworkAccess, DefaultAction, RiskCategory
 
     $kvSubDisplay = $kvSub | Select-Object `
         SubscriptionId, SubscriptionName, ResourceGroup, VaultName, Location, SoftDelete, PurgeProtection
@@ -795,7 +795,7 @@ foreach ($sub in $subscriptions) {
 
     $publicAppSubDisplay     = $publicAppSub     | Select-Object SubscriptionId, SubscriptionName, ResourceGroup, AppServiceName, Location, Kind, PublicNetworkAccess
     $publicSqlSubDisplay     = $publicSqlSub     | Select-Object SubscriptionId, SubscriptionName, ResourceGroup, ResourceType, Name, Location, PublicNetworkAccess
-    $publicStorageSubDisplay = $publicStorageSub | Select-Object SubscriptionId, SubscriptionName, ResourceGroup, StorageAccountName, Location, Kind, PublicNetworkAccess
+    $publicStorageSubDisplay = $publicStorageSub | Select-Object SubscriptionId, SubscriptionName, ResourceGroup, StorageAccountName, Location, Kind, PublicNetworkAccess, DefaultAction
     $privIdentitySubDisplay  = $privIdentitySub2 | Select-Object SubscriptionId, SubscriptionName, PrincipalName, PrincipalType, PrincipalId, Role, Scope
 
     $sidSafe = SafeHtmlId -Id $sid
@@ -850,7 +850,7 @@ foreach ($sub in $subscriptions) {
     $publicSqlNote = "Note: SQL logical servers where publicNetworkAccess is not Disabled, and Managed Instances where publicDataEndpointEnabled is true, are listed here."
     $publicSqlHtml = $publicSqlHtml + (New-NoteHtml -Text $publicSqlNote)
 
-    $publicStorageNote = "Note: Storage Accounts where the network firewall default action is 'Allow' (no IP or VNet rules applied) are listed here. This is separate from blob-level public access."
+    $publicStorageNote = "Note: Storage Accounts where public network access is not 'Disabled' and the network firewall default action is 'Allow' (no IP or VNet rules applied) are listed here. This is separate from blob-level public access."
     $publicStorageHtml = $publicStorageHtml + (New-NoteHtml -Text $publicStorageNote)
 
     $privIdentityNote = "Note: Only permanent direct role assignments for users and groups are returned here. PIM-eligible (not yet activated) assignments do not appear as permanent assignments and are not listed. Service principals and managed identities are excluded."
