@@ -5,7 +5,7 @@ function Invoke-AhcRead {
 .DESCRIPTION
     The script block should hold the Az call only (with -ErrorAction Stop), so a bug in the code
     that builds rows is never recorded as a read failure. On an exception an entry with CheckIds,
-    SubscriptionId, Scope and Reason (first line of the message, at most 300 characters) is added
+    SubscriptionId, Scope and Reason (first line of the message with text, at most 300 characters) is added
     to Results.NotAssessed and $null is returned. A read that returns nothing is not a failure.
 .OUTPUTS
     The output of the script block, or $null when it threw.
@@ -25,7 +25,8 @@ try {
 }
 catch {
     $ahcMessage = [string]$_.Exception.Message
-    $ahcFirst   = (($ahcMessage -split "\r?\n") | Select-Object -First 1)
+    # Az messages can start with a blank line, so take the first line that has text.
+    $ahcFirst   = (($ahcMessage -split "\r?\n") | Where-Object { $_.Trim() } | Select-Object -First 1)
     if ($null -eq $ahcFirst) { $ahcFirst = '' }
     $ahcFirst = $ahcFirst.Trim()
     if ($ahcFirst.Length -gt 300) { $ahcFirst = $ahcFirst.Substring(0, 300) }

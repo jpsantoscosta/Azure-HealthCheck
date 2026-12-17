@@ -175,4 +175,11 @@ Describe 'Invoke-AhcRead' {
             $r.NotAssessed[0].SubscriptionId | Should -Be 's'
         }
     }
+    It 'records the first line with text when the message starts with blank lines' {
+        InModuleScope AzHealthCheck {
+            $r = @{ NotAssessed = New-Object 'System.Collections.Generic.List[object]' }
+            Invoke-AhcRead -Results $r -CheckIds 'X-1' -SubscriptionId 's' -Scope 'sc' -ScriptBlock { throw "`r`n   `nForbidden: no access`nStatusCode: 403" } | Out-Null
+            $r.NotAssessed[0].Reason | Should -Be 'Forbidden: no access'
+        }
+    }
 }
