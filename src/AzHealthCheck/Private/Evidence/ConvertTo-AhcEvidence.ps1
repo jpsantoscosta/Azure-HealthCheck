@@ -60,6 +60,22 @@ $ctx = $Results.Context
 # GOV-004 and CMP-006 are plain inventories with no meaningful "evaluated" count.
 $noEvaluatedCount = @('GOV-004', 'CMP-006')
 
+# The evidence holds catalog checks only, so a failed read or a count under any other id would
+# vanish without a trace. Stop instead.
+$catalogIds = @($Catalog.checks | ForEach-Object { [string]$_.id })
+foreach ($na in $Results.NotAssessed) {
+    foreach ($naId in @($na.CheckIds)) {
+        if ($catalogIds -notcontains [string]$naId) {
+            throw "A failed read names check '$naId', which is not in the check catalog."
+        }
+    }
+}
+foreach ($evId in @($Results.Evaluated.Keys)) {
+    if ($catalogIds -notcontains [string]$evId) {
+        throw "An evaluated count names check '$evId', which is not in the check catalog."
+    }
+}
+
 $subscriptions = New-Object 'System.Collections.Generic.List[object]'
 foreach ($s in @($ctx.Subscriptions)) {
     $subscriptions.Add([ordered]@{ id = [string]$s.Id; name = [string]$s.Name; state = [string]$s.State })
