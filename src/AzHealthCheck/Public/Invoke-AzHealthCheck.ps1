@@ -51,16 +51,23 @@ $criteria = $null
 if ($CriteriaPath) { $criteria = Read-AhcCriteria -Path $CriteriaPath }
 $settings = Resolve-AhcSettings -BoundParameters $PSBoundParameters -Criteria $criteria
 
+# Check what can fail before the Azure reads start, so a long run does not end in an error.
+Assert-AhcAzModule
+
+$basePath = $OutputPath
+if (Test-Path -LiteralPath $basePath -PathType Leaf) {
+    throw "OutputPath '$basePath' is a file, not a folder."
+}
+if (-not (Test-Path -LiteralPath $basePath)) {
+    New-Item -Path $basePath -ItemType Directory -Force -ErrorAction Stop | Out-Null
+}
+
 $results = Invoke-AhcCollection -Settings $settings
 $tenantId = $results.Context.TenantId
 
 #=============================
 # Write files
 #=============================
-$basePath = $OutputPath
-if (-not (Test-Path $basePath)) {
-    New-Item -Path $basePath -ItemType Directory -Force | Out-Null
-}
 
 $multiSuffix = "MULTI"
 $baseName = "Azure-HealthCheck_{0}_{1}_{2}" -f $tenantId, $multiSuffix, (Get-Date -Format "yyyyMMdd-HHmmss")
