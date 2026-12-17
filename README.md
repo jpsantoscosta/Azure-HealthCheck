@@ -55,7 +55,7 @@ The command returns an object with `HtmlPath` and `EvidencePath`. A path is empt
 - Storage: storage accounts that accept TLS below 1.2, allow public blob access, have no soft delete, or have a firewall that allows all networks.
 - Network: subnets and network interfaces without a network security group, and NSG rules that allow RDP or SSH from the internet.
 - Business continuity: VMs not protected by Azure Backup, checked against every Recovery Services vault.
-- Security and monitoring: Key Vaults without purge protection, Key Vault secrets, keys and certificates expiring within 90 days, Defender for Cloud plans on the Free tier, App Services and SQL servers reachable from public networks, permanent Owner or Contributor assignments for users and groups, and subscriptions with no Activity Log export.
+- Security and monitoring: Key Vaults without purge protection, Key Vault secrets, keys and certificates expiring within 90 days, Defender for Cloud plans on the Free tier, App Services and SQL servers reachable from public networks, active Owner or Contributor assignments for users and groups, and subscriptions with no Activity Log export.
 
 The module has 26 checks, each with an ID such as `STG-002` and its criterion, justification and recommendation, held in `src/AzHealthCheck/catalog/checks.json`. Privileged identity lists only role assignments that are active. Azure RBAC does not return PIM-eligible assignments that nobody has activated yet.
 
@@ -65,11 +65,11 @@ The module has 26 checks, each with an ID such as `STG-002` and its criterion, j
 
 ### HTML report
 
-The HTML dashboard is the same one the script wrote: summary cards, a donut chart of risk by category, a heat map of subscriptions against issue type, the five subscriptions with the most findings, detailed tables for each subscription and an export-to-CSV button for each section. Run against a tenant with no read errors and no criteria file, the module writes the same HTML as script version 1.2.1. A test compares the two against a fictitious tenant on every change.
+The HTML dashboard is the same one the script wrote: summary cards, a donut chart of risk by category, a heat map of subscriptions against issue type, the five subscriptions with the most findings, detailed tables for each subscription and an export-to-CSV button for each section. Run against a tenant with no read errors and no criteria file, the module writes the same HTML as version 1.3.0 of the script. A test compares the two against a fictitious tenant on every change. When a read fails, the module also marks the affected sections and subscriptions as not fully assessed, which the script does not do.
 
 ### Evidence JSON
 
-The evidence file sits next to the HTML and has the same name with `.evidence.json` on the end. It records, for each of the 26 checks, a status, the counts behind it, the rows found and the reads that failed. It also holds the tool and catalog versions, the tenant and subscriptions scanned, who ran the check, the parameters used and a copy of the criteria file. The format is described in `schemas/evidence.schema.json`, and `examples/sample-evidence.json` shows a full file for a fictitious tenant.
+The evidence file sits next to the HTML and has the same name with `.evidence.json` on the end. It records, for each of the 26 checks, a status, the counts behind it, the rows found and the reads that failed. It also holds the tool and catalog versions, the tenant and subscriptions scanned, who ran the check, the parameters used and a copy of the criteria file. The format is described by `evidence.schema.json` in the [schemas folder of the repository](https://github.com/jpsantoscosta/Azure-HealthCheck/tree/main/schemas), and `examples/sample-evidence.json` shows a full file for a fictitious tenant.
 
 The file contains tenant, subscription and resource IDs and the sign-in name of the person who ran the check. Treat it as client data.
 
@@ -101,7 +101,7 @@ Use `-OutputPath` to write somewhere else.
 
 ## Criteria file
 
-A criteria file records the standards you agreed with a client, so a run applies them without a long command line. It is JSON and follows `schemas/criteria.schema.json`. Every property is optional.
+A criteria file records the standards you agreed with a client, so a run applies them without a long command line. It is JSON and follows `criteria.schema.json` in the [schemas folder of the repository](https://github.com/jpsantoscosta/Azure-HealthCheck/tree/main/schemas). Every property is optional.
 
 ```json
 {
@@ -134,7 +134,7 @@ The module is read-only and does not modify any resources.
 | Component | Required Role |
 |-----------|--------------|
 | Resources (VMs, RGs, storage, network, App Services, etc.) | Reader |
-| Key Vault expiry metadata | Key Vault Secrets User (or custom: `secrets/read`, `keys/read`, `certificates/read`) |
+| Key Vault expiry metadata | Key Vault Reader on vaults that use Azure RBAC. It reads the expiry dates but not the secret values or key material. On vaults that use access policies, a policy with List on keys, secrets and certificates |
 | Recovery Services Vault (backup items) | Reader (or Backup Reader in restricted tenants) |
 | CPU metrics | Monitoring Reader (or `Microsoft.Insights/metrics/read`) |
 | Role assignments (Privileged Identity check) | Reader (includes `Microsoft.Authorization/roleAssignments/read`) |
@@ -145,7 +145,7 @@ When a role is missing, the affected checks come back as `NotAssessed` instead o
 
 ## Moving from the script
 
-The script `Invoke-AzHealthCheck` on the PowerShell Gallery is superseded by this module. Version 1.3.0 of the script prints a warning that points here and otherwise behaves as version 1.2.1. To move to the module, install it:
+The script `Invoke-AzHealthCheck` on the PowerShell Gallery is superseded by this module. Version 1.3.0 of the script prints a warning that points here. It also fixes the Key Vault, App Service, tagging and management lock checks, which in version 1.2.1 misread what Azure returns. Apart from those fixes it behaves as version 1.2.1. To move to the module, install it:
 
 ```powershell
 Install-Module AzHealthCheck -Scope CurrentUser

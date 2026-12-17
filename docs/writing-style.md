@@ -1,8 +1,9 @@
 # Writing style for client-facing text
 
-These rules apply to every piece of text a client or consultant reads: catalog
-entries (criterion, justification, recommendation), report templates and
-anything the report pipeline writes. They come on top of British English and
+These rules apply to every piece of text a client or consultant reads. Today
+that is the check catalog entries (criterion, justification, recommendation)
+and the README. The report builder planned for phase 2 will apply them to the
+report text it writes. They come on top of British English and
 ASCII only. Fixed values (ids, titles, section and subsection
 names) stay verbatim even where a rule below would word them differently.
 

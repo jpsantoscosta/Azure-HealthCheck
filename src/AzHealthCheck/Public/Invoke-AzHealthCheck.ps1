@@ -29,7 +29,8 @@ function Invoke-AzHealthCheck {
     .evidence.json), or both. Default: both.
 
 .PARAMETER CriteriaPath
-    Path to a client criteria file (JSON, see schemas/criteria.schema.json) with requiredTags,
+    Path to a client criteria file (JSON, see criteria.schema.json in
+    https://github.com/jpsantoscosta/Azure-HealthCheck/tree/main/schemas) with requiredTags,
     cpuHighThresholdPercent, cpuTopNPerSubscription and a production scope. A parameter passed
     explicitly wins over the file. Without a file, every resource group is in scope.
 
