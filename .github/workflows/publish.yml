@@ -1,12 +1,40 @@
 name: Publish to PowerShell Gallery
 
+# Tag routing:
+#   v1.*            publishes the legacy script Invoke-AzHealthCheck.ps1
+#   v2.* and later  publishes the AzHealthCheck module from ./src/AzHealthCheck
+# A pre-release tag looks like v2.0.0-beta1.
 on:
   push:
     tags:
-      - 'v*'   # stable: v1.0.0  |  pre-release: v1.0.0-beta1
+      - 'v*'
 
 jobs:
-  publish:
+  test:
+    name: test (${{ matrix.shell }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]   # Windows PowerShell 5.1 and PowerShell 7
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Pester 6
+        shell: ${{ matrix.shell }}
+        run: |
+          Install-Module Pester -MinimumVersion 6.0.0 -Force -Scope CurrentUser -SkipPublisherCheck
+
+      - name: Run Pester tests
+        shell: ${{ matrix.shell }}
+        run: |
+          Import-Module Pester -MinimumVersion 6.0.0
+          & ./tests/Invoke-Tests.ps1
+
+  publish-script:
+    needs: test
+    if: ${{ startsWith(github.ref_name, 'v1.') }}
     runs-on: windows-latest
     permissions:
       contents: write   # required to create GitHub Releases
@@ -54,6 +82,72 @@ jobs:
         run: |
           Publish-PSResource `
             -Path './Invoke-AzHealthCheck.ps1' `
+            -ApiKey $env:NUGET_API_KEY `
+            -Repository PSGallery
+
+      - name: Create GitHub Release
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const isPrerelease = '${{ steps.tag.outputs.is_prerelease }}' === 'true';
+            await github.rest.repos.createRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag_name: context.ref.replace('refs/tags/', ''),
+              name: context.ref.replace('refs/tags/', ''),
+              generate_release_notes: true,
+              prerelease: isPrerelease
+            });
+
+  publish-module:
+    needs: test
+    if: ${{ !startsWith(github.ref_name, 'v1.') }}
+    runs-on: windows-latest
+    permissions:
+      contents: write   # required to create GitHub Releases
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Parse tag for pre-release
+        id: tag
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $manifest = './src/AzHealthCheck/AzHealthCheck.psd1'
+          $version = (Import-PowerShellDataFile $manifest).ModuleVersion
+          if ($tag -notmatch '^v(\d+\.\d+\.\d+)(?:-([a-zA-Z0-9]+))?$') {
+            throw "Tag '$tag' is not v<major>.<minor>.<patch> or v<major>.<minor>.<patch>-<label>."
+          }
+          if ($Matches[1] -ne $version) {
+            throw "Tag version $($Matches[1]) does not match ModuleVersion $version in the manifest."
+          }
+          if ($Matches[2]) {
+            # Inject the pre-release label into the manifest's PSData block
+            $content = Get-Content $manifest -Raw
+            $content = $content -replace "(?m)^(\s*Prerelease\s*=\s*)''", "`$1'$($Matches[2])'"
+            Set-Content $manifest -Value $content -NoNewline
+            Write-Host "Pre-release build: $($Matches[2])"
+            echo "is_prerelease=true" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Host "Stable build"
+            echo "is_prerelease=false" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Install PSResourceGet
+        shell: pwsh
+        run: |
+          Install-Module Microsoft.PowerShell.PSResourceGet -Force -Scope CurrentUser
+          Import-Module Microsoft.PowerShell.PSResourceGet
+
+      - name: Publish AzHealthCheck module
+        shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ secrets.PSGALLERY_API_KEY }}
+        run: |
+          Publish-PSResource `
+            -Path './src/AzHealthCheck' `
             -ApiKey $env:NUGET_API_KEY `
             -Repository PSGallery
 

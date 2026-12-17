@@ -11,4 +11,13 @@
     CmdletsToExport       = @()
     VariablesToExport     = @()
     AliasesToExport       = @()
+    PrivateData           = @{
+        PSData = @{
+            Tags         = @('getpractical', 'Azure', 'HealthCheck', 'Governance', 'Security', 'NCSC')
+            LicenseUri   = 'https://github.com/jpsantoscosta/Azure-HealthCheck/blob/main/LICENSE'
+            ProjectUri   = 'https://github.com/jpsantoscosta/Azure-HealthCheck'
+            Prerelease   = ''
+            ReleaseNotes = '2.0.0 - Module release: evidence JSON keyed by a check catalog, not-assessed reporting, criteria file. HTML report unchanged.'
+        }
+    }
 }

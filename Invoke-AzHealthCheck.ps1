@@ -1,6 +1,6 @@
 <#PSScriptInfo
 
-.VERSION 1.2.1
+.VERSION 1.3.0
 
 .PRERELEASESTRING
 
@@ -38,6 +38,7 @@
     v1.1.0 - Add checks: Defender for Cloud plan coverage (Standard vs Free), stopped VMs (OS-stopped but not deallocated -- still incurring compute charges), and resource tagging gaps (RGs and VMs with no tags, or missing required tags via -RequiredTags param)
     v1.2.0 - Security: public-facing resources (App Services, Storage Accounts, and SQL servers/Managed Instances with public network access enabled) and privileged identity (permanent Owner/Contributor role assignments for users and groups that should be managed via PIM)
     v1.2.1 - Fix resource lock detection, and errors and the subscriptions-with-issues count when the tenant has a single subscription
+    v1.3.0 - Superseded by the AzHealthCheck module
 #>
 
 <#
@@ -91,6 +92,8 @@ param(
     # If empty, reports resources with NO tags at all.
     [string[]]$RequiredTags = @()
 )
+
+Write-Warning 'This script is superseded by the AzHealthCheck module. Install it with: Install-Module AzHealthCheck'
 
 #=============================
 # Helper: logging
