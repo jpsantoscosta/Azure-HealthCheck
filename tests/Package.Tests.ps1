@@ -18,9 +18,19 @@ Describe 'Packaging' {
         $p.ReleaseNotes | Should -Be '2.0.0 - Module release: evidence JSON keyed by a check catalog, not-assessed reporting, criteria file. HTML report unchanged.'
     }
     It 'calls no write Az cmdlet' {
-        $hits = Get-ChildItem "$repo/src" -Recurse -Filter *.ps1 | Select-String -Pattern '\b(New|Set|Remove|Update|Start|Stop|Restart|Enable|Disable|Register|Unregister|Move|Add)-Az\w+' |
-            Where-Object { $_.Matches.Value -notin @('Set-AzContext') }
+        # Invoke-AzResourceAction and Invoke-AzRestMethod can change anything, so Invoke-Az counts as a write.
+        # Invoke-AzHealthCheck is this module's own command.
+        $hits = Get-ChildItem "$repo/src" -Recurse -Include *.ps1, *.psm1 |
+            Select-String -Pattern '\b(New|Set|Remove|Update|Start|Stop|Restart|Enable|Disable|Register|Unregister|Move|Add|Invoke)-Az\w+' -AllMatches |
+            Where-Object { @($_.Matches | ForEach-Object { $_.Value } | Where-Object { $_ -notin @('Set-AzContext', 'Invoke-AzHealthCheck') }).Count -gt 0 }
         $hits | Should -BeNullOrEmpty
+    }
+    It 'scans the module file and Invoke-Az calls for writes' {
+        $probe = Join-Path $TestDrive 'probe.psm1'
+        Set-Content -LiteralPath $probe -Value 'Invoke-AzRestMethod -Method PUT -Path x'
+        $hit = Get-ChildItem $TestDrive -Recurse -Include *.ps1, *.psm1 |
+            Select-String -Pattern '\b(New|Set|Remove|Update|Start|Stop|Restart|Enable|Disable|Register|Unregister|Move|Add|Invoke)-Az\w+'
+        @($hit).Count | Should -Be 1
     }
     It 'keeps source ASCII only' {
         Get-ChildItem "$repo/src" -Recurse -File | ForEach-Object { [IO.File]::ReadAllBytes($_.FullName) | Where-Object { $_ -gt 127 } } | Should -BeNullOrEmpty
