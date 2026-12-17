@@ -145,7 +145,7 @@ $settings = $ctx.Settings
             cpuHighThresholdPercent  = [int]$settings.CpuHighThresholdPercent
             cpuTopNPerSubscription   = [int]$settings.CpuTopNPerSubscription
         }
-        criteria      = $null
+        criteria      = $settings.Criteria
         pseudonymised = $false
     }
     checks        = [object[]]$checks.ToArray()

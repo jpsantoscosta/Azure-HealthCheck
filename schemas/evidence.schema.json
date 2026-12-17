@@ -54,7 +54,38 @@
             "cpuTopNPerSubscription": { "type": "integer" }
           }
         },
-        "criteria": { "type": "null" },
+        "criteria": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "requiredTags": { "type": "array", "items": { "type": "string" } },
+                "cpuHighThresholdPercent": { "type": "integer", "minimum": 1, "maximum": 100 },
+                "cpuTopNPerSubscription": { "type": "integer", "minimum": 0 },
+                "production": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "minProperties": 1,
+                  "properties": {
+                    "subscriptions": { "type": "array", "items": { "type": "string" } },
+                    "resourceGroupPatterns": { "type": "array", "items": { "type": "string" } },
+                    "tag": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["name", "value"],
+                      "properties": {
+                        "name": { "type": "string", "minLength": 1 },
+                        "value": { "type": "string", "minLength": 1 }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
         "pseudonymised": { "type": "boolean" }
       }
     },

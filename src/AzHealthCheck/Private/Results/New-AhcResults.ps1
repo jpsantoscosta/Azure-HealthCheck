@@ -30,6 +30,7 @@ $effective = @{
     CpuHighThresholdPercent = 80
     CpuTopNPerSubscription  = 20
     Production              = $null
+    Criteria                = $null
 }
 foreach ($key in @($Settings.Keys)) { $effective[$key] = $Settings[$key] }
 

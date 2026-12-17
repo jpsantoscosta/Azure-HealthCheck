@@ -19,7 +19,10 @@ $rgList   = @(Invoke-AhcRead -Results $Results -CheckIds @('GOV-002', 'GOV-003')
     Get-AzResourceGroup -ErrorAction Stop
 })
 $rgReadFailed = $Results.NotAssessed.Count -gt $naBeforeRg
+# GOV-002 and Totals.Rg cover the production groups only; tagging (GOV-003) covers every group.
+$prodList     = @($rgList | Where-Object { Test-AhcProductionResourceGroup -ResourceGroup $_ -Subscription $Subscription -Production $Settings.Production })
 $rgTotalSub   = $rgList.Count
+$rgProdSub    = $prodList.Count
 
 $naBefore = $Results.NotAssessed.Count
 $allLocks = @(Invoke-AhcRead -Results $Results -CheckIds @('GOV-002') -SubscriptionId $sid -Scope 'locks' -ScriptBlock {
@@ -28,7 +31,7 @@ $allLocks = @(Invoke-AhcRead -Results $Results -CheckIds @('GOV-002') -Subscript
 $lockReadFailed = $Results.NotAssessed.Count -gt $naBefore
 
 # GOV-002 evaluates the groups only when both the group read and the lock read worked.
-if (-not $rgReadFailed -and -not $lockReadFailed) { Add-AhcEvaluated -Results $Results -CheckId 'GOV-002' -Count $rgTotalSub }
+if (-not $rgReadFailed -and -not $lockReadFailed) { Add-AhcEvaluated -Results $Results -CheckId 'GOV-002' -Count $rgProdSub }
 # GOV-003 evaluates the groups here and the VMs in the compute collector.
 if (-not $rgReadFailed) { Add-AhcEvaluated -Results $Results -CheckId 'GOV-003' -Count $rgTotalSub }
 
@@ -56,7 +59,8 @@ foreach ($rg in $rgList) {
     if ($lockCount -eq 0) { $lockLevels = 'None' }
 
     # A failed lock read says nothing about locks, so no RG is listed as unlocked.
-    if ($lockCount -eq 0 -and -not $lockReadFailed) {
+    $inScope = $prodList -contains $rg
+    if ($inScope -and $lockCount -eq 0 -and -not $lockReadFailed) {
         $Results.Rows.Gov.Add([pscustomobject]@{
             SubscriptionId   = $sid
             SubscriptionName = $sname
@@ -96,5 +100,5 @@ foreach ($rg in $rgList) {
 }
 
 if (-not $Results.Totals.ContainsKey($sid)) { $Results.Totals[$sid] = @{ Rg = 0; Vm = 0; Storage = 0 } }
-$Results.Totals[$sid].Rg = [int]$rgTotalSub
+$Results.Totals[$sid].Rg = [int]$rgProdSub
 }

@@ -28,6 +28,11 @@ function Invoke-AzHealthCheck {
     Which files to write: Html (the dashboard), Json (the evidence file, named like the report with
     .evidence.json), or both. Default: both.
 
+.PARAMETER CriteriaPath
+    Path to a client criteria file (JSON, see schemas/criteria.schema.json) with requiredTags,
+    cpuHighThresholdPercent, cpuTopNPerSubscription and a production scope. A parameter passed
+    explicitly wins over the file. Without a file, every resource group is in scope.
+
 .EXAMPLE
     Invoke-AzHealthCheck -RequiredTags 'Environment','Owner' -CpuHighThresholdPercent 90
 #>
@@ -37,16 +42,16 @@ param(
     [int]$CpuHighThresholdPercent = 80,
     [int]$CpuTopNPerSubscription  = 20,
     [string[]]$RequiredTags = @(),
+    [string]$CriteriaPath,
     [ValidateSet('Html', 'Json')][string[]]$OutputFormat = @('Html', 'Json'),
     [string]$OutputPath = $(if ($env:OS -eq 'Windows_NT') { 'C:\TEMP\Health Check script' } else { Join-Path $HOME 'AzHealthCheck' })
 )
 
-$results = Invoke-AhcCollection -Settings @{
-    RequiredTags            = $RequiredTags
-    CpuHighThresholdPercent = $CpuHighThresholdPercent
-    CpuTopNPerSubscription  = $CpuTopNPerSubscription
-    Production              = $null
-}
+$criteria = $null
+if ($CriteriaPath) { $criteria = Read-AhcCriteria -Path $CriteriaPath }
+$settings = Resolve-AhcSettings -BoundParameters $PSBoundParameters -Criteria $criteria
+
+$results = Invoke-AhcCollection -Settings $settings
 $tenantId = $results.Context.TenantId
 
 #=============================
