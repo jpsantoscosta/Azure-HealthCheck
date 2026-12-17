@@ -26,15 +26,29 @@ function Get-HtmlLines {
     @($lines | Where-Object { $_ -notmatch 'Run \(UTC\):|Report generated at' })
 }
 
-$a = Get-HtmlLines -Path $Baseline
-$b = Get-HtmlLines -Path $Candidate
+$a = @(Get-HtmlLines -Path $Baseline)
+$b = @(Get-HtmlLines -Path $Candidate)
 # Trailing newline: drop trailing empty lines on both sides.
-while ($a.Count -gt 0 -and $a[-1] -eq '') { $a = @($a[0..($a.Count - 2)]) }
-while ($b.Count -gt 0 -and $b[-1] -eq '') { $b = @($b[0..($b.Count - 2)]) }
+function Remove-TrailingBlank {
+    param([string[]]$Lines)
+    $n = $Lines.Count
+    while ($n -gt 0 -and $Lines[$n - 1] -eq '') { $n-- }
+    if ($n -eq 0) { return @() }
+    @($Lines[0..($n - 1)])
+}
+$a = @(Remove-TrailingBlank -Lines $a)
+$b = @(Remove-TrailingBlank -Lines $b)
 
 $diff = @(Compare-Object -ReferenceObject $a -DifferenceObject $b -CaseSensitive)
 if ($diff.Count -gt 0) {
-    $diff
+    if ($MyInvocation.InvocationName -ne '&') {
+        # Started by path or with -File: write the lines now, because pipeline output still
+        # pending when 'exit' runs is lost.
+        foreach ($d in $diff) { [Console]::Out.WriteLine(("{0} {1}" -f $d.SideIndicator, $d.InputObject)) }
+    } else {
+        # Called with the call operator, as a script or a test does: hand the Compare-Object results to the caller.
+        $diff
+    }
     exit 1
 }
 exit 0
