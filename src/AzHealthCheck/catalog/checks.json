@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "1.0.1",
   "sections": [
     "Subscription and Governance",
     "Compute",
@@ -245,7 +245,7 @@
       "mcsb": null,
       "criterion": "Lists the SQL servers, SQL Managed Instances and SQL virtual machine resources found in the subscriptions.",
       "justification": "SQL instances hold business data. The list shows where that data sits, so that backup, patching and access can be reviewed for each instance.",
-      "recommendation": "Record an owner for each instance and confirm that backups and updates are in place. Where a managed Azure SQL service meets the need, prefer it to SQL Server on a virtual machine, because Azure then handles patching and backup.",
+      "recommendation": "Record an owner for each instance and confirm that backups and updates are in place. Where a managed Azure SQL service meets the need, prefer it to SQL Server on a virtual machine. Azure then patches the database engine and backs up the databases. You still set the backup retention and check that restores work.",
       "references": [
         "https://learn.microsoft.com/en-us/azure/azure-sql/azure-sql-iaas-vs-paas-what-is-overview"
       ],
@@ -583,7 +583,7 @@
       ],
       "ncscNotApplicable": false,
       "mcsb": "NS-2",
-      "criterion": "Checks the public network access setting of each App Service app.",
+      "criterion": "Checks the public network access setting of each App Service app, read from its site resource. An app with the setting unset is listed as Enabled (default), because Azure then allows public access unless the app has a private endpoint.",
       "justification": "An app with public network access on accepts connections from the internet. That is expected for a public website, but anyone on the internet can also try to reach an internal application set this way.",
       "recommendation": "For internal applications, add a private endpoint and turn off public network access, or restrict access to named addresses or virtual networks. For public sites, put a web application firewall such as Azure Front Door or Application Gateway in front of the app.",
       "references": [
@@ -610,9 +610,9 @@
       ],
       "ncscNotApplicable": false,
       "mcsb": "NS-2",
-      "criterion": "Checks the public network access setting of each Azure SQL server and SQL Managed Instance.",
-      "justification": "With public network access on, the database endpoint answers requests from the internet, and only its firewall rules and credentials stop unwanted connections.",
-      "recommendation": "Turn off public network access and connect over a private path: a private endpoint for a SQL server, or the virtual network for a Managed Instance. If public access is needed, limit it to named IP addresses with firewall rules.",
+      "criterion": "Checks the public network access setting of each Azure SQL server, and whether each SQL Managed Instance has its public data endpoint turned on.",
+      "justification": "A SQL server with public network access on, or a Managed Instance with its public data endpoint on, answers requests from the internet. Only firewall or network security group rules and credentials then stop unwanted connections.",
+      "recommendation": "Turn off public network access on each listed SQL server and connect through a private endpoint. Turn off the public data endpoint on each listed Managed Instance and connect from its virtual network. If public access is needed, limit it to named IP addresses.",
       "references": [
         "https://learn.microsoft.com/en-us/azure/azure-sql/database/network-access-controls-overview",
         "https://learn.microsoft.com/en-us/azure/azure-sql/database/private-endpoint-overview"
@@ -638,8 +638,8 @@
       ],
       "ncscNotApplicable": false,
       "mcsb": "PA-2",
-      "criterion": "Lists the Owner and Contributor role assignments that users and groups hold in each subscription.",
-      "justification": "A permanent Owner or Contributor assignment is active all the time, so anyone who steals the account can change resources at once. Owner can also change who has access.",
+      "criterion": "Lists the active Owner and Contributor role assignments that users and groups hold in each subscription. An eligible assignment that someone has activated in Privileged Identity Management is active, so it is listed too.",
+      "justification": "Anyone who steals an account with an active Owner or Contributor assignment can change resources at once. Owner can also change who has access. An assignment activated in Privileged Identity Management ends when its activation period ends, but a direct assignment stays until someone removes it.",
       "recommendation": "Make each assignment eligible in Microsoft Entra Privileged Identity Management, so that the holder activates it for a limited time when needed. Review who needs the role, and use a narrower built-in role where one fits.",
       "references": [
         "https://learn.microsoft.com/en-us/azure/role-based-access-control/best-practices",
@@ -665,7 +665,7 @@
       ],
       "ncscNotApplicable": false,
       "mcsb": "LT-3",
-      "criterion": "Checks whether each subscription has a diagnostic setting that sends the Activity Log to a Log Analytics workspace, storage account or event hub.",
+      "criterion": "Checks whether each subscription has at least one diagnostic setting for its Activity Log. The check does not look at the destination or at the log categories the setting sends.",
       "justification": "Azure keeps Activity Log events for 90 days and then deletes them. Without an export, the record of who created, changed or deleted resources is gone after that.",
       "recommendation": "Create a diagnostic setting on each listed subscription that sends the Activity Log to a central Log Analytics workspace or storage account, with a retention period that meets your audit needs.",
       "references": [

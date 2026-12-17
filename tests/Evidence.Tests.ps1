@@ -100,7 +100,7 @@ Describe 'Evidence for the Base tenant' {
         $script:E.schemaVersion | Should -Be '1.0'
         $script:E.tool.name | Should -Be 'AzHealthCheck'
         $script:E.tool.version | Should -Be '2.0.0'
-        $script:E.catalog.version | Should -Be '1.0.0'
+        $script:E.catalog.version | Should -Be '1.0.1'
         $script:Raw | Should -Match '"startedUtc":\s*"2026-12-17T09:00:00Z"'
         $script:E.run.tenantId | Should -Be '11111111-1111-1111-1111-111111111111'
         $script:E.run.executedBy | Should -Be 'consultant@contoso.example'

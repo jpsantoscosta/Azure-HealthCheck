@@ -17,7 +17,7 @@ Describe 'Check catalog' {
     }
     It 'lists the sections in report order' {
         @($script:c.sections) | Should -Be @('Subscription and Governance','Compute','Storage','Networking','Business Continuity','IAM, Security and Monitoring')
-        $script:c.version | Should -Be '1.0.0'
+        $script:c.version | Should -Be '1.0.1'
     }
     It 'gives every check an NCSC reference unless it is marked not applicable' {
         @($script:c.checks | Where-Object { $_.kind -eq 'check' -and -not $_.ncscNotApplicable -and @($_.ncsc).Count -eq 0 }) | Should -BeNullOrEmpty
