@@ -2,6 +2,7 @@
 # Output: one line per problem, nothing else.
 #   <file>:<line> <command> -<param>
 #   <command> not installed
+#   checked <n> commands   (last line: how many installed commands were checked)
 param([Parameter(Mandatory)][string]$Path)
 
 $ErrorActionPreference = 'Stop'
@@ -48,4 +49,6 @@ foreach ($file in Get-ChildItem -LiteralPath $Path -Filter *.ps1 -Recurse) {
         }
     }
 }
+$checked = @($cache.Values | Where-Object { $_ }).Count
+$lines.Add("checked $checked commands")
 $lines | ForEach-Object { $_ }
