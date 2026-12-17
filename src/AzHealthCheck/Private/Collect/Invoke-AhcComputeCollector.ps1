@@ -17,40 +17,60 @@ $RequiredTags = @($Settings.RequiredTags)
 $CpuHighThresholdPercent = $Settings.CpuHighThresholdPercent
 $CpuTopNPerSubscription  = $Settings.CpuTopNPerSubscription
 
-$vmList     = @(Get-AzVM -Status -ErrorAction SilentlyContinue)
-$vmTotalSub = $vmList.Count
+$naBefore = $Results.NotAssessed.Count
+$vmList   = @(Invoke-AhcRead -Results $Results -CheckIds @('GOV-003', 'CMP-003', 'CMP-004', 'CMP-005', 'BCR-001') -SubscriptionId $sid -Scope 'virtualMachines' -ScriptBlock {
+    Get-AzVM -Status -ErrorAction Stop
+})
+$vmReadFailed = $Results.NotAssessed.Count -gt $naBefore
+$vmTotalSub   = $vmList.Count
 
 $protectedVmNames = [System.Collections.Generic.HashSet[string]]::new()
 
-$vaults = Get-AzRecoveryServicesVault -ErrorAction SilentlyContinue
+# When protection cannot be determined (vault list or any backup-item read failed), no VM is
+# reported as unprotected: that would be a finding without evidence.
+$backupUnknown = $false
+
+if (-not $vmReadFailed) {
+    $naBefore = $Results.NotAssessed.Count
+    $vaults = @(Invoke-AhcRead -Results $Results -CheckIds @('BCR-001') -SubscriptionId $sid -Scope 'vaults' -ScriptBlock {
+        Get-AzRecoveryServicesVault -ErrorAction Stop
+    })
+    if ($Results.NotAssessed.Count -gt $naBefore) { $backupUnknown = $true }
+} else {
+    $vaults = @()
+}
+
 foreach ($vault in $vaults) {
-    try {
-        $items = Get-AzRecoveryServicesBackupItem `
+    $vaultScope = if ($vault.Name) { [string]$vault.Name } else { 'vault' }
+    $naBefore = $Results.NotAssessed.Count
+    $items = @(Invoke-AhcRead -Results $Results -CheckIds @('BCR-001') -SubscriptionId $sid -Scope $vaultScope -ScriptBlock {
+        Get-AzRecoveryServicesBackupItem `
             -VaultId $vault.ID `
             -BackupManagementType AzureVM `
             -WorkloadType AzureVM `
-            -ErrorAction SilentlyContinue
+            -ErrorAction Stop
+    })
+    if ($Results.NotAssessed.Count -gt $naBefore) { $backupUnknown = $true }
 
-        foreach ($item in $items) {
-            $vmName = $null
+    foreach ($item in $items) {
+        $vmName = $null
 
-            if ($item.PSObject.Properties.Name -contains 'Properties' -and
-                $item.Properties -and
-                $item.Properties.PSObject.Properties.Name -contains 'FriendlyName' -and
-                $item.Properties.FriendlyName) {
+        if ($item.PSObject.Properties.Name -contains 'Properties' -and
+            $item.Properties -and
+            $item.Properties.PSObject.Properties.Name -contains 'FriendlyName' -and
+            $item.Properties.FriendlyName) {
 
-                $vmName = $item.Properties.FriendlyName
-            }
-            elseif ($item.PSObject.Properties.Name -contains 'FriendlyName' -and $item.FriendlyName) {
-                $vmName = $item.FriendlyName
-            }
-            elseif ($item.Name -and ($item.Name -match ';([^;]+)$')) {
-                $vmName = $Matches[1]
-            }
-
-            if ($vmName) { [void]$protectedVmNames.Add($vmName.ToLowerInvariant()) }
+            $vmName = $item.Properties.FriendlyName
         }
-    } catch { }
+        elseif ($item.PSObject.Properties.Name -contains 'FriendlyName' -and $item.FriendlyName) {
+            $vmName = $item.FriendlyName
+        }
+        elseif ($item.Name -and ($item.Name -match ';([^;]+)$')) {
+            $vmName = $Matches[1]
+        }
+
+        if ($vmName) { [void]$protectedVmNames.Add($vmName.ToLowerInvariant()) }
+    }
 }
 
 # CPU window
@@ -105,7 +125,7 @@ foreach ($vm in $vmList) {
         })
     }
 
-    if (-not $isProtected) {
+    if (-not $isProtected -and -not $backupUnknown) {
         $Results.Rows.Vm.Add([pscustomobject]@{
             SubscriptionId   = $sid
             SubscriptionName = $sname
@@ -162,47 +182,46 @@ foreach ($vm in $vmList) {
 
     # v1.0.6 - CPU high check (P95 over last 7 days)
     # Note: one metrics API call per VM -- can be slow in large estates.
-    try {
-        if ($vm.Id) {
-            $metric = Get-AzMetric `
+    # A metric with no data is not a failure; only an exception is recorded.
+    if ($vm.Id) {
+        $metric = Invoke-AhcRead -Results $Results -CheckIds @('CMP-005') -SubscriptionId $sid -Scope $vmName -ScriptBlock {
+            Get-AzMetric `
                 -ResourceId $vm.Id `
                 -MetricName "Percentage CPU" `
                 -StartTime $cpuStart `
                 -EndTime $cpuEnd `
                 -TimeGrain 01:00:00 `
                 -AggregationType Average `
-                -ErrorAction SilentlyContinue `
+                -ErrorAction Stop `
                 -WarningAction SilentlyContinue
+        }
 
-            $avgVals = @()
-            if ($metric -and $metric.Data) {
-                $avgVals = @($metric.Data | Where-Object { $null -ne $_.Average } | ForEach-Object { [double]$_.Average })
-            }
+        $avgVals = @()
+        if ($metric -and $metric.Data) {
+            $avgVals = @($metric.Data | Where-Object { $null -ne $_.Average } | ForEach-Object { [double]$_.Average })
+        }
 
-            if ($avgVals.Count -gt 0) {
-                $p95 = Get-Percentile -Values $avgVals -Percent 95
-                $avg = [math]::Round((($avgVals | Measure-Object -Average).Average), 2)
-                $max = [math]::Round((($avgVals | Measure-Object -Maximum).Maximum), 2)
+        if ($avgVals.Count -gt 0) {
+            $p95 = Get-Percentile -Values $avgVals -Percent 95
+            $avg = [math]::Round((($avgVals | Measure-Object -Average).Average), 2)
+            $max = [math]::Round((($avgVals | Measure-Object -Maximum).Maximum), 2)
 
-                if ($null -ne $p95 -and $p95 -ge [double]$CpuHighThresholdPercent) {
+            if ($null -ne $p95 -and $p95 -ge [double]$CpuHighThresholdPercent) {
 
-                    $Results.Rows.VmCpuHigh.Add([pscustomobject]@{
-                        SubscriptionId   = $sid
-                        SubscriptionName = $sname
-                        ResourceGroup    = $rgName
-                        VMName           = $vmName
-                        Location         = $location
-                        CpuAvg7d         = $avg
-                        CpuP95_7d        = [math]::Round($p95, 2)
-                        CpuMaxSample7d   = $max
-                        Threshold        = $CpuHighThresholdPercent
-                        IsRisk           = $true
-                    })
-                }
+                $Results.Rows.VmCpuHigh.Add([pscustomobject]@{
+                    SubscriptionId   = $sid
+                    SubscriptionName = $sname
+                    ResourceGroup    = $rgName
+                    VMName           = $vmName
+                    Location         = $location
+                    CpuAvg7d         = $avg
+                    CpuP95_7d        = [math]::Round($p95, 2)
+                    CpuMaxSample7d   = $max
+                    Threshold        = $CpuHighThresholdPercent
+                    IsRisk           = $true
+                })
             }
         }
-    } catch {
-        Write-Info "WARNING: Could not read CPU metrics for '$vmName' ($rgName) -- $_"
     }
 }
 
@@ -223,7 +242,9 @@ if ($CpuTopNPerSubscription -gt 0) {
 #-------------------------
 # Compute - Unattached disks
 #-------------------------
-$disks = Get-AzDisk -ErrorAction SilentlyContinue
+$disks = @(Invoke-AhcRead -Results $Results -CheckIds @('CMP-001') -SubscriptionId $sid -Scope 'disks' -ScriptBlock {
+    Get-AzDisk -ErrorAction Stop
+})
 foreach ($disk in $disks) {
     if (-not $disk.ManagedBy) {
         $Results.Rows.Disk.Add([pscustomobject]@{
@@ -241,7 +262,9 @@ foreach ($disk in $disks) {
 #-------------------------
 # Compute - Unattached Public IPs
 #-------------------------
-$pips = Get-AzPublicIpAddress -ErrorAction SilentlyContinue
+$pips = @(Invoke-AhcRead -Results $Results -CheckIds @('CMP-002') -SubscriptionId $sid -Scope 'publicIPAddresses' -ScriptBlock {
+    Get-AzPublicIpAddress -ErrorAction Stop
+})
 foreach ($pip in $pips) {
     if (-not $pip.IpConfiguration) {
         $Results.Rows.Pip.Add([pscustomobject]@{

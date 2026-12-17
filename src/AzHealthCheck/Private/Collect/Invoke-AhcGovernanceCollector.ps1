@@ -14,11 +14,16 @@ $sid   = $Subscription.Id
 $sname = $Subscription.Name
 $RequiredTags = @($Settings.RequiredTags)
 
-$rgList     = @(Get-AzResourceGroup)
-$rgTotalSub = $rgList.Count
+$rgList   = @(Invoke-AhcRead -Results $Results -CheckIds @('GOV-002', 'GOV-003') -SubscriptionId $sid -Scope 'resourceGroups' -ScriptBlock {
+    Get-AzResourceGroup -ErrorAction Stop
+})
+$rgTotalSub   = $rgList.Count
 
-$allLocks = @()
-try { $allLocks = Get-AzResourceLock -AtSubscriptionLevel -ErrorAction SilentlyContinue } catch { }
+$naBefore = $Results.NotAssessed.Count
+$allLocks = @(Invoke-AhcRead -Results $Results -CheckIds @('GOV-002') -SubscriptionId $sid -Scope 'locks' -ScriptBlock {
+    Get-AzResourceLock -AtSubscriptionLevel -ErrorAction Stop
+})
+$lockReadFailed = $Results.NotAssessed.Count -gt $naBefore
 
 foreach ($rg in $rgList) {
     $locksForRg = $allLocks | Where-Object { $_.ResourceGroupName -eq $rg.ResourceGroupName }
@@ -30,7 +35,8 @@ foreach ($rg in $rgList) {
     $lockCount = ($lockLevels | Measure-Object).Count
     if (-not $lockLevels) { $lockLevels = 'None' }
 
-    if ($lockCount -eq 0) {
+    # A failed lock read says nothing about locks, so no RG is listed as unlocked.
+    if ($lockCount -eq 0 -and -not $lockReadFailed) {
         $Results.Rows.Gov.Add([pscustomobject]@{
             SubscriptionId   = $sid
             SubscriptionName = $sname

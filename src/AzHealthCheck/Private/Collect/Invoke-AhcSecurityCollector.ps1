@@ -14,10 +14,9 @@ $sid   = $Subscription.Id
 $sname = $Subscription.Name
 $subResourceId = "/subscriptions/$sid"
 
-$defenderPlans = @()
-try {
-    $defenderPlans = Get-AzSecurityPricing -ErrorAction SilentlyContinue -WarningAction SilentlyContinue
-} catch { $defenderPlans = @() }
+$defenderPlans = @(Invoke-AhcRead -Results $Results -CheckIds @('SEC-003') -SubscriptionId $sid -Scope 'pricings' -ScriptBlock {
+    Get-AzSecurityPricing -ErrorAction Stop -WarningAction SilentlyContinue
+})
 
 foreach ($plan in @($defenderPlans)) {
     $tier = $null
@@ -38,8 +37,9 @@ foreach ($plan in @($defenderPlans)) {
 #-------------------------
 # v1.2.0 - Public-facing App Services
 #-------------------------
-$webApps = @()
-try { $webApps = Get-AzWebApp -ErrorAction SilentlyContinue } catch { $webApps = @() }
+$webApps = @(Invoke-AhcRead -Results $Results -CheckIds @('SEC-004') -SubscriptionId $sid -Scope 'sites' -ScriptBlock {
+    Get-AzWebApp -ErrorAction Stop
+})
 
 foreach ($app in @($webApps)) {
     $pna = $null
@@ -69,8 +69,9 @@ $sqlPublicTypes = @(
 )
 
 foreach ($entry in $sqlPublicTypes) {
-    $sqlRes = @()
-    try { $sqlRes = Get-AzResource -ResourceType $entry.Type -ExpandProperties -ErrorAction SilentlyContinue } catch { $sqlRes = @() }
+    $sqlRes = @(Invoke-AhcRead -Results $Results -CheckIds @('SEC-005') -SubscriptionId $sid -Scope $entry.Type -ScriptBlock {
+        Get-AzResource -ResourceType $entry.Type -ExpandProperties -ErrorAction Stop
+    })
 
     foreach ($r in @($sqlRes)) {
         $propVal = $null
@@ -98,10 +99,9 @@ foreach ($entry in $sqlPublicTypes) {
 #-------------------------
 # v1.2.0 - Privileged Identity: permanent Owner/Contributor for users/groups (should use PIM)
 #-------------------------
-$roleAssignments = @()
-try {
-    $roleAssignments = Get-AzRoleAssignment -Scope $subResourceId -ErrorAction SilentlyContinue -WarningAction SilentlyContinue
-} catch { $roleAssignments = @() }
+$roleAssignments = @(Invoke-AhcRead -Results $Results -CheckIds @('SEC-006') -SubscriptionId $sid -Scope 'roleAssignments' -ScriptBlock {
+    Get-AzRoleAssignment -Scope $subResourceId -ErrorAction Stop -WarningAction SilentlyContinue
+})
 
 foreach ($ra in @($roleAssignments)) {
     $roleDefName = $null

@@ -17,26 +17,32 @@ $subResourceId   = "/subscriptions/$sid"
 $diagConfigured  = $false
 $diagDestinations = @()
 
-try {
-    $diagSettings = Get-AzDiagnosticSetting -ResourceId $subResourceId -ErrorAction SilentlyContinue -WarningAction SilentlyContinue
-    if ($diagSettings) {
-        $diagConfigured = $true
-        foreach ($d in @($diagSettings)) {
-            if ($d.WorkspaceId)                 { $diagDestinations += "Log Analytics" }
-            if ($d.StorageAccountId)            { $diagDestinations += "Storage" }
-            if ($d.EventHubAuthorizationRuleId) { $diagDestinations += "Event Hub" }
-            if ($d.MarketplacePartnerId)        { $diagDestinations += "Partner" }
-        }
+$naBefore = $Results.NotAssessed.Count
+$diagSettings = Invoke-AhcRead -Results $Results -CheckIds @('SEC-007') -SubscriptionId $sid -Scope 'activityLog' -ScriptBlock {
+    Get-AzDiagnosticSetting -ResourceId $subResourceId -ErrorAction Stop -WarningAction SilentlyContinue
+}
+$diagReadFailed = $Results.NotAssessed.Count -gt $naBefore
+
+if ($diagSettings) {
+    $diagConfigured = $true
+    foreach ($d in @($diagSettings)) {
+        if ($d.WorkspaceId)                 { $diagDestinations += "Log Analytics" }
+        if ($d.StorageAccountId)            { $diagDestinations += "Storage" }
+        if ($d.EventHubAuthorizationRuleId) { $diagDestinations += "Event Hub" }
+        if ($d.MarketplacePartnerId)        { $diagDestinations += "Partner" }
     }
-} catch { }
+}
 
 $diagDestinations = ($diagDestinations | Select-Object -Unique)
 
-$Results.Rows.ActivityLogDiag.Add([pscustomobject]@{
-    SubscriptionId         = $sid
-    SubscriptionName       = $sname
-    DiagnosticConfigured   = $diagConfigured
-    Destinations           = ($diagDestinations -join ', ')
-    IsRisk                 = (-not $diagConfigured)
-})
+# A failed read says nothing about the configuration, so no row (and no "not configured" finding).
+if (-not $diagReadFailed) {
+    $Results.Rows.ActivityLogDiag.Add([pscustomobject]@{
+        SubscriptionId         = $sid
+        SubscriptionName       = $sname
+        DiagnosticConfigured   = $diagConfigured
+        Destinations           = ($diagDestinations -join ', ')
+        IsRisk                 = (-not $diagConfigured)
+    })
+}
 }

@@ -13,7 +13,9 @@ param(
 $sid   = $Subscription.Id
 $sname = $Subscription.Name
 
-$vNets = Get-AzVirtualNetwork -ErrorAction SilentlyContinue
+$vNets = @(Invoke-AhcRead -Results $Results -CheckIds @('NET-001') -SubscriptionId $sid -Scope 'virtualNetworks' -ScriptBlock {
+    Get-AzVirtualNetwork -ErrorAction Stop
+})
 foreach ($vnet in $vNets) {
     foreach ($subnet in $vnet.Subnets) {
         if (-not $subnet.NetworkSecurityGroup) {
@@ -28,7 +30,9 @@ foreach ($vnet in $vNets) {
     }
 }
 
-$nics = Get-AzNetworkInterface -ErrorAction SilentlyContinue
+$nics = @(Invoke-AhcRead -Results $Results -CheckIds @('NET-002') -SubscriptionId $sid -Scope 'networkInterfaces' -ScriptBlock {
+    Get-AzNetworkInterface -ErrorAction Stop
+})
 foreach ($nic in $nics) {
     if (-not $nic.NetworkSecurityGroup) {
         $Results.Rows.NsgNicsMissing.Add([pscustomobject]@{
@@ -41,7 +45,9 @@ foreach ($nic in $nics) {
     }
 }
 
-$nsgs = Get-AzNetworkSecurityGroup -ErrorAction SilentlyContinue
+$nsgs = @(Invoke-AhcRead -Results $Results -CheckIds @('NET-003') -SubscriptionId $sid -Scope 'networkSecurityGroups' -ScriptBlock {
+    Get-AzNetworkSecurityGroup -ErrorAction Stop
+})
 foreach ($nsg in $nsgs) {
     foreach ($rule in $nsg.SecurityRules) {
         if ($rule.Direction -ne 'Inbound' -or $rule.Access -ne 'Allow') { continue }

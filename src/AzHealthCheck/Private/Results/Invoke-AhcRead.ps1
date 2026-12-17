@@ -1,0 +1,42 @@
+function Invoke-AhcRead {
+<#
+.SYNOPSIS
+    Runs one Azure read and records it as not assessed when it throws.
+.DESCRIPTION
+    The script block should hold the Az call only (with -ErrorAction Stop), so a bug in the code
+    that builds rows is never recorded as a read failure. On an exception an entry with CheckIds,
+    SubscriptionId, Scope and Reason (first line of the message, at most 300 characters) is added
+    to Results.NotAssessed and $null is returned. A read that returns nothing is not a failure.
+.OUTPUTS
+    The output of the script block, or $null when it threw.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][hashtable]$Results,
+    [Parameter(Mandatory)][string[]]$CheckIds,
+    [Parameter(Mandatory)][string]$SubscriptionId,
+    [Parameter(Mandatory)][string]$Scope,
+    [Parameter(Mandatory)][scriptblock]$ScriptBlock
+)
+
+# The script block sees the caller's variables, so keep local names unlikely to clash.
+try {
+    & $ScriptBlock
+}
+catch {
+    $ahcMessage = [string]$_.Exception.Message
+    $ahcFirst   = (($ahcMessage -split "\r?\n") | Select-Object -First 1)
+    if ($null -eq $ahcFirst) { $ahcFirst = '' }
+    $ahcFirst = $ahcFirst.Trim()
+    if ($ahcFirst.Length -gt 300) { $ahcFirst = $ahcFirst.Substring(0, 300) }
+
+    $Results.NotAssessed.Add([pscustomobject]@{
+        CheckIds       = @($CheckIds)
+        SubscriptionId = $SubscriptionId
+        Scope          = $Scope
+        Reason         = $ahcFirst
+    })
+    # Emit nothing: the caller sees $null, and @() around the call gives an empty array.
+    return
+}
+}

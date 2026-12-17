@@ -13,7 +13,9 @@ param(
 $sid   = $Subscription.Id
 $sname = $Subscription.Name
 
-$storageAccounts = @(Get-AzStorageAccount -ErrorAction SilentlyContinue)
+$storageAccounts = @(Invoke-AhcRead -Results $Results -CheckIds @('STG-001', 'STG-002', 'STG-003', 'STG-004', 'STG-005') -SubscriptionId $sid -Scope 'storageAccounts' -ScriptBlock {
+    Get-AzStorageAccount -ErrorAction Stop
+})
 $storageTotalSub = $storageAccounts.Count
 
 foreach ($st in $storageAccounts) {
@@ -34,19 +36,21 @@ foreach ($st in $storageAccounts) {
     try { $publicNetwork = $st.NetworkRuleSet.DefaultAction } catch { }
     try { $allowBlobPublic = $st.AllowBlobPublicAccess } catch { }
 
-    try {
-        $blobProps = Get-AzStorageBlobServiceProperty -ResourceGroupName $st.ResourceGroupName -AccountName $st.StorageAccountName -ErrorAction Stop
-        if ($blobProps -and $blobProps.DeleteRetentionPolicy) {
-            $softDeleteState = if ($blobProps.DeleteRetentionPolicy.Enabled) { 'Enabled' } else { 'Disabled' }
-        }
-    } catch { }
+    # A failed read is recorded; the account row is kept and SoftDeleteEnabled stays 'Unknown'
+    # unless the other service property read answers it.
+    $blobProps = Invoke-AhcRead -Results $Results -CheckIds @('STG-004') -SubscriptionId $sid -Scope $st.StorageAccountName -ScriptBlock {
+        Get-AzStorageBlobServiceProperty -ResourceGroupName $st.ResourceGroupName -AccountName $st.StorageAccountName -ErrorAction Stop
+    }
+    if ($blobProps -and $blobProps.DeleteRetentionPolicy) {
+        $softDeleteState = if ($blobProps.DeleteRetentionPolicy.Enabled) { 'Enabled' } else { 'Disabled' }
+    }
 
-    try {
-        $fileProps = Get-AzStorageFileServiceProperty -ResourceGroupName $st.ResourceGroupName -AccountName $st.StorageAccountName -ErrorAction Stop
-        if ($fileProps -and $fileProps.ShareDeleteRetentionPolicy) {
-            $softDeleteState = if ($fileProps.ShareDeleteRetentionPolicy.Enabled) { 'Enabled' } else { 'Disabled' }
-        }
-    } catch { }
+    $fileProps = Invoke-AhcRead -Results $Results -CheckIds @('STG-004') -SubscriptionId $sid -Scope $st.StorageAccountName -ScriptBlock {
+        Get-AzStorageFileServiceProperty -ResourceGroupName $st.ResourceGroupName -AccountName $st.StorageAccountName -ErrorAction Stop
+    }
+    if ($fileProps -and $fileProps.ShareDeleteRetentionPolicy) {
+        $softDeleteState = if ($fileProps.ShareDeleteRetentionPolicy.Enabled) { 'Enabled' } else { 'Disabled' }
+    }
 
     if ($rawTls -in @('TLS1_0','TLS1_1')) { $riskCategory = 'TLS < 1.2' }
     if ($allowBlobPublic -eq $true) {

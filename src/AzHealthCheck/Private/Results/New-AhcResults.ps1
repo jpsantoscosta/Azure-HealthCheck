@@ -34,15 +34,16 @@ $effective = @{
 foreach ($key in @($Settings.Keys)) { $effective[$key] = $Settings[$key] }
 
 @{
-    Context  = @{
+    Context     = @{
         TenantId      = $TenantId
         UserName      = $UserName
         RunTime       = $RunTime
         Subscriptions = $Subscriptions
         Settings      = $effective
     }
-    Rows     = $rows
-    Totals   = @{}
-    SubStats = New-Object 'System.Collections.Generic.List[object]'
+    Rows        = $rows
+    Totals      = @{}
+    SubStats    = New-Object 'System.Collections.Generic.List[object]'
+    NotAssessed = New-Object 'System.Collections.Generic.List[object]'
 }
 }

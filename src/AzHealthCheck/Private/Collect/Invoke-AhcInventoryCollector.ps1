@@ -21,8 +21,9 @@ $sqlTypes = @(
 )
 
 foreach ($t in $sqlTypes) {
-    $sqlRes = @()
-    try { $sqlRes = Get-AzResource -ResourceType $t -ErrorAction SilentlyContinue } catch { $sqlRes = @() }
+    $sqlRes = @(Invoke-AhcRead -Results $Results -CheckIds @('CMP-006') -SubscriptionId $sid -Scope $t -ScriptBlock {
+        Get-AzResource -ResourceType $t -ErrorAction Stop
+    })
 
     foreach ($r in @($sqlRes)) {
         $Results.Rows.SqlInstance.Add([pscustomobject]@{
@@ -40,10 +41,9 @@ foreach ($t in $sqlTypes) {
 # v1.0.5 / v1.0.6 - Azure Policy assignments inventory (subscription scope)
 #  - v1.0.6: forward-compatible parsing + suppress breaking-change warning noise
 #-------------------------
-$policyAssignments = @()
-try {
-    $policyAssignments = Get-AzPolicyAssignment -Scope $subResourceId -ErrorAction SilentlyContinue -WarningAction SilentlyContinue
-} catch { $policyAssignments = @() }
+$policyAssignments = @(Invoke-AhcRead -Results $Results -CheckIds @('GOV-004') -SubscriptionId $sid -Scope 'policyAssignments' -ScriptBlock {
+    Get-AzPolicyAssignment -Scope $subResourceId -ErrorAction Stop -WarningAction SilentlyContinue
+})
 
 foreach ($pa in @($policyAssignments)) {
 

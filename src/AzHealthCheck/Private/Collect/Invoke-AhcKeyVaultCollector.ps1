@@ -13,7 +13,9 @@ param(
 $sid   = $Subscription.Id
 $sname = $Subscription.Name
 
-$kvList = Get-AzKeyVault -ErrorAction SilentlyContinue
+$kvList = @(Invoke-AhcRead -Results $Results -CheckIds @('SEC-001', 'SEC-002') -SubscriptionId $sid -Scope 'vaults' -ScriptBlock {
+    Get-AzKeyVault -ErrorAction Stop
+})
 $now    = Get-Date
 $limit  = $now.AddDays(90)
 
@@ -43,7 +45,9 @@ foreach ($kv in $kvList) {
         PurgeProtection  = $purgeProt
     })
 
-    try { $secrets = Get-AzKeyVaultSecret -VaultName $kv.VaultName -ErrorAction Stop } catch { $secrets = @() }
+    $secrets = @(Invoke-AhcRead -Results $Results -CheckIds @('SEC-002') -SubscriptionId $sid -Scope "$($kv.VaultName)/secrets" -ScriptBlock {
+        Get-AzKeyVaultSecret -VaultName $kv.VaultName -ErrorAction Stop
+    })
     foreach ($sec in $secrets) {
         $exp = $sec.Attributes.Expires
         if ($exp -and $exp -gt $now -and $exp -le $limit) {
@@ -61,7 +65,9 @@ foreach ($kv in $kvList) {
         }
     }
 
-    try { $certs = Get-AzKeyVaultCertificate -VaultName $kv.VaultName -ErrorAction Stop } catch { $certs = @() }
+    $certs = @(Invoke-AhcRead -Results $Results -CheckIds @('SEC-002') -SubscriptionId $sid -Scope "$($kv.VaultName)/certificates" -ScriptBlock {
+        Get-AzKeyVaultCertificate -VaultName $kv.VaultName -ErrorAction Stop
+    })
     foreach ($cert in $certs) {
         $exp = $cert.Attributes.Expires
         if ($exp -and $exp -gt $now -and $exp -le $limit) {
@@ -79,7 +85,9 @@ foreach ($kv in $kvList) {
         }
     }
 
-    try { $keys = Get-AzKeyVaultKey -VaultName $kv.VaultName -ErrorAction Stop } catch { $keys = @() }
+    $keys = @(Invoke-AhcRead -Results $Results -CheckIds @('SEC-002') -SubscriptionId $sid -Scope "$($kv.VaultName)/keys" -ScriptBlock {
+        Get-AzKeyVaultKey -VaultName $kv.VaultName -ErrorAction Stop
+    })
     foreach ($key in $keys) {
         $exp = $key.Attributes.Expires
         if ($exp -and $exp -gt $now -and $exp -le $limit) {

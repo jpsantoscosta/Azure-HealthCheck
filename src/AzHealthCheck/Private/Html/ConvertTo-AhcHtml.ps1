@@ -667,6 +667,30 @@ foreach ($ts in $topSubs) {
 }
 [void]$htmlSb.AppendLine("</tbody></table></div></div>")
 
+# Checks whose Azure read failed: shown only when there is something to show.
+# (@() around an empty generic list throws on some PowerShell builds, so use the list directly.)
+if ($Results.ContainsKey('NotAssessed') -and $Results.NotAssessed.Count -gt 0) {
+    $notAssessed = $Results.NotAssessed.ToArray()
+    $subNameById = @{}
+    foreach ($s in $subscriptions) { $subNameById[[string]$s.Id] = $s.Name }
+
+    $notAssessedRows = foreach ($na in $notAssessed) {
+        $naSubName = $subNameById[[string]$na.SubscriptionId]
+        if (-not $naSubName) { $naSubName = $na.SubscriptionId }
+        [pscustomobject]@{
+            Subscription = $naSubName
+            Checks       = (@($na.CheckIds) -join ', ')
+            Scope        = $na.Scope
+            Reason       = $na.Reason
+        }
+    }
+
+    [void]$htmlSb.AppendLine("<div class='section'>")
+    [void]$htmlSb.AppendLine((New-TableHtml -Data $notAssessedRows -Id 'not-assessed' -Title 'Checks not fully assessed'))
+    [void]$htmlSb.AppendLine((New-NoteHtml -Text 'Note: The Azure read for these checks failed, so the report shows no findings for them. This is not the same as passing. Check the permissions of the account that ran the report and run it again.'))
+    [void]$htmlSb.AppendLine("</div>")
+}
+
 [void]$htmlSb.AppendLine("<div class='subscription-filters'>")
 [void]$htmlSb.AppendLine("<div class='subscription-filters-controls'><strong>Subscriptions:</strong> <button type='button' id='btn-select-all'>Select all</button><button type='button' id='btn-clear-all'>Clear all</button></div>")
 [void]$htmlSb.AppendLine("<div class='subscription-list'>")
