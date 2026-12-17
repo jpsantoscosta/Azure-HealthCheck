@@ -39,15 +39,22 @@ foreach ($st in $storageAccounts) {
     # A failed read is recorded and the account row is kept. If either read failed the state is
     # 'Unknown', whatever the other read said: a half-read account is not a pass.
     $naBefore = $Results.NotAssessed.Count
-    $blobProps = Invoke-AhcRead -Results $Results -CheckIds @('STG-004') -SubscriptionId $sid -Scope $st.StorageAccountName -ScriptBlock {
-        Get-AzStorageBlobServiceProperty -ResourceGroupName $st.ResourceGroupName -AccountName $st.StorageAccountName -ErrorAction Stop
+    # A read the account kind does not support is skipped: it is neither a failure nor not assessed.
+    $blobProps = $null
+    if ($st.Kind -ne 'FileStorage') {
+        $blobProps = Invoke-AhcRead -Results $Results -CheckIds @('STG-004') -SubscriptionId $sid -Scope $st.StorageAccountName -ScriptBlock {
+            Get-AzStorageBlobServiceProperty -ResourceGroupName $st.ResourceGroupName -AccountName $st.StorageAccountName -ErrorAction Stop
+        }
     }
     if ($blobProps -and $blobProps.DeleteRetentionPolicy) {
         $softDeleteState = if ($blobProps.DeleteRetentionPolicy.Enabled) { 'Enabled' } else { 'Disabled' }
     }
 
-    $fileProps = Invoke-AhcRead -Results $Results -CheckIds @('STG-004') -SubscriptionId $sid -Scope $st.StorageAccountName -ScriptBlock {
-        Get-AzStorageFileServiceProperty -ResourceGroupName $st.ResourceGroupName -AccountName $st.StorageAccountName -ErrorAction Stop
+    $fileProps = $null
+    if ($st.Kind -notin @('BlobStorage', 'BlockBlobStorage')) {
+        $fileProps = Invoke-AhcRead -Results $Results -CheckIds @('STG-004') -SubscriptionId $sid -Scope $st.StorageAccountName -ScriptBlock {
+            Get-AzStorageFileServiceProperty -ResourceGroupName $st.ResourceGroupName -AccountName $st.StorageAccountName -ErrorAction Stop
+        }
     }
     if ($fileProps -and $fileProps.ShareDeleteRetentionPolicy) {
         $softDeleteState = if ($fileProps.ShareDeleteRetentionPolicy.Enabled) { 'Enabled' } else { 'Disabled' }

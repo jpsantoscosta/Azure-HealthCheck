@@ -111,6 +111,30 @@ Describe 'Checks that could not be assessed' {
         }
     }
 
+    Context 'Blob-only storage account kind' {
+        BeforeAll {
+            Register-AhcFictitiousTenant -ModuleName AzHealthCheck
+            Mock Get-AzStorageAccount {
+                [pscustomobject]@{
+                    StorageAccountName = 'stblobonly01'; ResourceGroupName = 'rg-x'; Location = 'uksouth'; Kind = 'BlobStorage'
+                    Sku = [pscustomobject]@{ Name = 'Standard_LRS' }; MinimumTlsVersion = 'TLS1_2'
+                    AllowBlobPublicAccess = $false; NetworkRuleSet = [pscustomobject]@{ DefaultAction = 'Deny' }
+                }
+            } -ModuleName AzHealthCheck
+            Mock Get-AzStorageBlobServiceProperty {
+                [pscustomobject]@{ DeleteRetentionPolicy = [pscustomobject]@{ Enabled = $true } }
+            } -ModuleName AzHealthCheck
+            Mock Get-AzStorageFileServiceProperty { throw 'NotSupported: no file service on a BlobStorage account' } -ModuleName AzHealthCheck
+            $script:R = InModuleScope AzHealthCheck { Invoke-AhcCollection -Settings @{} }
+        }
+        It 'uses the blob read, records nothing and never calls the file read' {
+            $row = @($script:R.Rows.Storage | Where-Object StorageAccountName -eq 'stblobonly01')
+            $row[0].SoftDeleteEnabled | Should -Be 'Enabled'
+            @($script:R.NotAssessed | Where-Object { 'STG-004' -in $_.CheckIds }).Count | Should -Be 0
+            Should -Invoke Get-AzStorageFileServiceProperty -ModuleName AzHealthCheck -Times 0 -Exactly
+        }
+    }
+
     Context 'Metric read fails for one VM' {
         BeforeAll {
             Register-AhcFictitiousTenant -ModuleName AzHealthCheck
