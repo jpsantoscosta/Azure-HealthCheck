@@ -34,7 +34,7 @@ Describe 'Packaging' {
         [IO.File]::ReadAllBytes("$repo/Invoke-AzHealthCheck.ps1") | Where-Object { $_ -gt 127 } | Should -BeNullOrEmpty
         $s = Get-Content "$repo/Invoke-AzHealthCheck.ps1" -Raw
         ($s -match 'v1\.2\.1 - Fix resource lock detection') | Should -BeTrue
-        ($s -match 'v1\.3\.0 - Superseded by the AzHealthCheck module') | Should -BeTrue
+        ($s -match 'v1\.3\.0 - Superseded by the AzHealthCheck module\. A lock on a subscription-level resource no longer marks every resource group as locked') | Should -BeTrue
     }
     It 'has no em or en dashes in the README or the writing style page' {
         foreach ($f in 'README.md', 'docs/writing-style.md') {

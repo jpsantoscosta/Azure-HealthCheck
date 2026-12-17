@@ -91,4 +91,17 @@ Describe 'Resource lock reading' {
             @(Get-GovA $script:R).Count | Should -Be 0
         }
     }
+
+    Context 'Lock on a subscription-level resource, outside any resource group' {
+        BeforeAll {
+            Register-AhcFictitiousTenant -ModuleName AzHealthCheck -Variant 'Base', 'SubscriptionResourceLock'
+            $script:R = InModuleScope AzHealthCheck { Invoke-AhcCollection -Settings @{} }
+            $script:Gov = Get-GovA $script:R
+        }
+        It 'lists the same groups as the Base fixture' {
+            @($script:Gov).Count | Should -Be 2
+            $script:Gov.ResourceGroup | Should -Contain 'rg-prod-data'
+            $script:Gov.ResourceGroup | Should -Contain 'rg-shared'
+        }
+    }
 }

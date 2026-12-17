@@ -38,7 +38,7 @@
     v1.1.0 - Add checks: Defender for Cloud plan coverage (Standard vs Free), stopped VMs (OS-stopped but not deallocated -- still incurring compute charges), and resource tagging gaps (RGs and VMs with no tags, or missing required tags via -RequiredTags param)
     v1.2.0 - Security: public-facing resources (App Services, Storage Accounts, and SQL servers/Managed Instances with public network access enabled) and privileged identity (permanent Owner/Contributor role assignments for users and groups that should be managed via PIM)
     v1.2.1 - Fix resource lock detection, and errors and the subscriptions-with-issues count when the tenant has a single subscription
-    v1.3.0 - Superseded by the AzHealthCheck module
+    v1.3.0 - Superseded by the AzHealthCheck module. A lock on a subscription-level resource no longer marks every resource group as locked.
 #>
 
 <#
@@ -426,8 +426,17 @@ foreach ($sub in $subscriptions) {
     try { $allLocks = Get-AzResourceLock -ErrorAction SilentlyContinue } catch { }
 
     foreach ($rg in $rgList) {
-        # A subscription-scope lock (no ResourceGroupName) protects every RG in the subscription
-        $locksForRg = $allLocks | Where-Object { $_.ResourceGroupName -eq $rg.ResourceGroupName -or -not $_.ResourceGroupName }
+        # A lock with no ResourceGroupName protects every RG only when its scope is the subscription itself.
+        # A lock on a subscription-level resource also has no ResourceGroupName, but its ID is not a subscription scope lock ID.
+        $locksForRg = $allLocks | Where-Object {
+            if ($_.ResourceGroupName) { $_.ResourceGroupName -eq $rg.ResourceGroupName }
+            else {
+                $lockScopeId = $null
+                if ($_.PSObject.Properties.Name -contains 'LockId' -and $_.LockId) { $lockScopeId = [string]$_.LockId }
+                elseif ($_.PSObject.Properties.Name -contains 'ResourceId' -and $_.ResourceId) { $lockScopeId = [string]$_.ResourceId }
+                [bool]($lockScopeId -and ($lockScopeId -match '^/subscriptions/[^/]+/providers/Microsoft\.Authorization/locks/'))
+            }
+        }
 
         # Az.Resources returns the level under Properties.level
         $lockLevels = $locksForRg |

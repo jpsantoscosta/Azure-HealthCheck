@@ -228,6 +228,18 @@ function New-AhcFixtureData {
         RoleAssignments   = @()
     }
 
+    if ($Variant -contains 'SubscriptionResourceLock') {
+        # A lock on a subscription-level resource (outside any resource group): it has no ResourceGroupName and
+        # its ID is not a subscription scope lock ID.
+        $pricingLockId = "/subscriptions/$a/providers/Microsoft.Security/pricings/VirtualMachines/providers/Microsoft.Authorization/locks/lk-pricing"
+        $dataA.Locks = @($dataA.Locks) + [pscustomobject]@{
+            Name = 'lk-pricing'; ResourceId = $pricingLockId; LockId = $pricingLockId
+            ResourceType = 'Microsoft.Security/pricings'
+            Properties = [pscustomobject]@{ level = 'CanNotDelete' }
+            Level = 'CanNotDelete'
+        }
+    }
+
     $subscriptions = @(
         [pscustomobject]@{ Id = $a; Name = 'Contoso Production';  State = 'Enabled';  TenantId = '11111111-1111-1111-1111-111111111111' }
         [pscustomobject]@{ Id = $b; Name = 'Contoso Development'; State = 'Enabled';  TenantId = '11111111-1111-1111-1111-111111111111' }
