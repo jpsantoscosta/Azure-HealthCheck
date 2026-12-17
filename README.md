@@ -145,7 +145,7 @@ When a role is missing, the affected checks come back as `NotAssessed` instead o
 
 ## Moving from the script
 
-The script `Invoke-AzHealthCheck` on the PowerShell Gallery is superseded by this module. Version 1.3.0 of the script prints a warning that points here. It also fixes the Key Vault, App Service, storage, network, public IP, tagging and management lock checks. In version 1.2.1 these checks misread what Azure returns or flagged resources that were already protected. Apart from those fixes it behaves as version 1.2.1. To move to the module, install it:
+The script `Invoke-AzHealthCheck` on the PowerShell Gallery is superseded by this module. Version 1.3.0 of the script prints a warning that points here. It also fixes the Key Vault, App Service, storage, network, public IP, tagging and management lock checks. In version 1.2.1 these checks misread what Azure returns, or listed resources that are protected, in use or not supported. Apart from those fixes it behaves as version 1.2.1. To move to the module, install it:
 
 ```powershell
 Install-Module AzHealthCheck -Scope CurrentUser
