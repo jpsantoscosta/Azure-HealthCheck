@@ -47,7 +47,7 @@ The work has failed, even if it runs, if any of these happens:
 
 ## 5. Constraints
 
-- **Runtime for the collector:** PowerShell 7 with the Az modules, as today. New checks use Azure Resource Graph (`Search-AzGraph`, Az.ResourceGraph) where the data is there, because one query covers every subscription in seconds.
+- **Runtime for the collector:** Windows PowerShell 5.1 or PowerShell 7, with the Az modules, as today (owner's decision, 17 December 2026: the owner and many client jump boxes run 5.1). New checks use Azure Resource Graph (`Search-AzGraph`, Az.ResourceGraph) where the data is there, because one query covers every subscription in seconds.
 - **Runtime for the builder:** Python 3, run with `uv`, as in the owner's other labs.
 - **Permissions:** read-only. Reader on the subscriptions, plus the existing extras (Key Vault data read for expiry, Backup Reader, Monitoring Reader). The optional Entra pack (section 7) needs Microsoft Graph read scopes and is off by default.
 - **Where it runs:** the collector runs wherever the consultant has access to the client tenant: their laptop or a client jump box. The evidence file is what leaves the client environment, and the client can inspect it first.

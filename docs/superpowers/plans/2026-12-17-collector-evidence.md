@@ -6,7 +6,7 @@
 
 **Architecture:** First pin today's behaviour: a fictitious tenant is served through Pester mocks, and the legacy script's HTML for it is committed as a golden file. The script is then lifted into a module and split into collectors that fill one results container, plus a pure HTML renderer. The golden file must still match after every refactor step. Evidence, catalog and criteria are built on top of that container.
 
-**Tech Stack:** PowerShell 7.2+, Az PowerShell modules (mocked in tests), Pester 5.6+, JSON Schema draft-07 validated with `Test-Json`, GitHub Actions.
+**Tech Stack:** Windows PowerShell 5.1 and PowerShell 7.2+, Az PowerShell modules (mocked in tests), Pester 5.6+, JSON Schema draft-07 (validated with `Test-Json` in tests on PowerShell 7), GitHub Actions.
 
 **Spec:** `docs/superpowers/specs/2026-12-17-health-check-report-design.md` (sections 2, 4, 5, 7.2, 7.3, 7.4, 7.5 "Already in the script" column, 8, 9 steps 0 and 1).
 
@@ -14,7 +14,8 @@
 
 ## Global Constraints
 
-- PowerShell 7.2 or later (`PowerShellVersion = '7.2'`, `CompatiblePSEditions = 'Core'`). Pester 5.6 or later. JSON schemas are draft-07, because `Test-Json` on PowerShell 7.2 and 7.3 does not support 2020-12.
+- Windows PowerShell 5.1 and PowerShell 7.2 or later (`PowerShellVersion = '5.1'`, `CompatiblePSEditions = @('Desktop','Core')`); owner's decision, 17 December 2026, because the owner and client jump boxes run 5.1. Code under `src/` uses nothing 5.1 lacks: no `Test-Json`, no `ConvertFrom-Json -AsHashtable` or `-Depth`, no `$IsWindows` (use `$env:OS -eq 'Windows_NT'`), no ternary, `??`, `?.`, `&&` or `||`, no `ForEach-Object -Parallel`. `ConvertTo-Json` is called with `-InputObject`, never through the pipeline, so single-item arrays stay arrays. Files that must be UTF-8 without BOM are written with `[System.IO.File]::WriteAllText` and `New-Object System.Text.UTF8Encoding $false`.
+- The whole suite passes under both `pwsh` and `powershell.exe`. Tests that need `Test-Json` run on Core only (`-Skip:($PSVersionTable.PSEdition -eq 'Desktop')`). CI runs the suite on `ubuntu-latest` (`pwsh`) and on `windows-latest` (`powershell`). Pester 5.6 or later. JSON schemas are draft-07, because `Test-Json` on PowerShell 7.2 and 7.3 does not support 2020-12.
 - The collector is read-only. Source under `src/` calls no Az cmdlet with a verb other than `Get`, except `Set-AzContext` and `Connect-AzAccount`.
 - `Invoke-AzHealthCheck` run against a tenant with no read errors and no criteria file produces HTML identical to the legacy script (after CRLF to LF normalisation and trimming the trailing newline). The golden test guards this.
 - The golden HTML is generated only from the legacy script `Invoke-AzHealthCheck.ps1` at the repo root, never from module output. A failing golden test is fixed in the module, never by regenerating the golden file.
@@ -166,7 +167,7 @@ Describe 'AzHealthCheck module' {
 Run: `pwsh -NoProfile -File tests/Invoke-Tests.ps1`
 Expected: FAIL, module manifest not found.
 
-- [ ] **Step 3: Move the script body** (from `#Connect to Azure` to the end) into `Invoke-AzHealthCheck`, unchanged except for the output folder and the return object. Write the manifest with `ModuleVersion = '2.0.0'`, a new GUID, and `FunctionsToExport = 'Invoke-AzHealthCheck'`.
+- [ ] **Step 3: Move the script body** (from `#Connect to Azure` to the end) into `Invoke-AzHealthCheck`, unchanged except for the output folder and the return object. Write the manifest with `ModuleVersion = '2.0.0'`, a new GUID, `PowerShellVersion = '5.1'`, `CompatiblePSEditions = @('Desktop','Core')` and `FunctionsToExport = 'Invoke-AzHealthCheck'`. Make the suite run under Windows PowerShell 5.1 too: `tests/Invoke-Tests.ps1` uses an already-imported Pester 5.6+ if there is one, else imports or installs one; `.github/workflows/ci.yml` gains a `windows-latest` job that runs the suite with `shell: powershell`. Run the full suite under both `pwsh` and `powershell.exe` before committing; both golden tests must pass on both.
 
 - [ ] **Step 4: Run the tests**
 
@@ -567,7 +568,10 @@ Describe 'Evidence for the Base tenant' {
         $E.run.startedUtc | Should -Be '2026-12-17T09:00:00Z'; $E.run.pseudonymised | Should -BeFalse
     }
     It 'still matches the golden HTML' { Assert-AhcGoldenHtml -Actual (Get-Content $Result.HtmlPath -Raw) -GoldenPath $golden }
-    It 'matches the committed sample evidence' { Get-Content $Result.EvidencePath -Raw | Should -Be (Get-Content "$repo/examples/sample-evidence.json" -Raw) }
+    It 'matches the committed sample evidence' {   # compares parsed content, because 5.1 and 7 escape JSON text differently
+        ConvertTo-Json -Depth 20 -Compress -InputObject (Get-Content $Result.EvidencePath -Raw | ConvertFrom-Json) |
+            Should -Be (ConvertTo-Json -Depth 20 -Compress -InputObject (Get-Content "$repo/examples/sample-evidence.json" -Raw | ConvertFrom-Json))
+    }
 }
 Describe 'Evidence edge cases' {
     It 'keeps arrays for a single subscription and a single row' {   # Base + SingleSub
@@ -610,7 +614,7 @@ git commit -m "feat: write evidence JSON keyed by the check catalog"
 **Interfaces:**
 - Produces:
   - Criteria file (schema, draft-07, `additionalProperties: false` at every level): `requiredTags` (string array), `cpuHighThresholdPercent` (integer 1 to 100), `cpuTopNPerSubscription` (integer 0 or more), `production` (object with at least one of `subscriptions` (string array; IDs or names), `resourceGroupPatterns` (string array; `-like` wildcards) or `tag` (`{ name, value }`)).
-  - `Read-AhcCriteria -Path <string>` returns the parsed object, or throws `Criteria file '<path>' is not valid: <details>` (missing file: `Criteria file '<path>' was not found.`).
+  - `Read-AhcCriteria -Path <string>` returns the parsed object, or throws (it validates with its own checks of the same rules as the schema, because `Test-Json` does not exist on Windows PowerShell 5.1; a Core-only test checks `examples/criteria.example.json` against the schema) `Criteria file '<path>' is not valid: <details>` (missing file: `Criteria file '<path>' was not found.`).
   - `Resolve-AhcSettings -BoundParameters <hashtable> -Criteria <object>` returns Settings. An explicitly passed parameter wins over the file, the file wins over the defaults, and `Production` comes from the file only.
   - `Test-AhcProductionResourceGroup -ResourceGroup <object> -Subscription <object> -Production <object>` returns true when `Production` is null, or when the subscription ID or name is listed, the RG name matches a pattern, or the RG has the tag (name and value compared case-insensitively).
   - The governance collector evaluates GOV-002 only for production RGs, and `Totals.Rg` counts those RGs. Tagging still covers every RG.
@@ -660,10 +664,10 @@ git commit -m "feat: accept a client criteria file for tags, CPU threshold and p
 - [ ] **Step 1: Write the failing tests** in `tests/Package.Tests.ps1`
 
 ```powershell
-It 'has a valid manifest at 2.0.0 for PowerShell 7.2 Core' {
+It 'has a valid manifest at 2.0.0 for Windows PowerShell 5.1 and PowerShell 7' {
     $m = Test-ModuleManifest "$repo/src/AzHealthCheck/AzHealthCheck.psd1"
-    $m.Version.ToString() | Should -Be '2.0.0'; $m.PowerShellVersion.ToString() | Should -Be '7.2'
-    $m.CompatiblePSEditions | Should -Be @('Core')
+    $m.Version.ToString() | Should -Be '2.0.0'; $m.PowerShellVersion.ToString() | Should -Be '5.1'
+    $m.CompatiblePSEditions | Should -Be @('Desktop','Core')
 }
 It 'calls no write Az cmdlet' {
     $hits = Get-ChildItem "$repo/src" -Recurse -Filter *.ps1 | Select-String -Pattern '\b(New|Set|Remove|Update|Start|Stop|Restart|Enable|Disable|Register|Unregister|Move|Add)-Az\w+' |
