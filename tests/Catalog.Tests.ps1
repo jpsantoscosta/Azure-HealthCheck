@@ -12,6 +12,9 @@ Describe 'Check catalog' {
     It 'has the 26 v1 checks with unique ids in table order' {
         @($script:c.checks.id) | Should -Be @('GOV-001','GOV-002','GOV-003','GOV-004','CMP-001','CMP-002','CMP-003','CMP-004','CMP-005','CMP-006','STG-001','STG-002','STG-003','STG-004','STG-005','NET-001','NET-002','NET-003','BCR-001','SEC-001','SEC-002','SEC-003','SEC-004','SEC-005','SEC-006','SEC-007')
     }
+    It 'puts every check in one of the catalog sections' {
+        foreach ($k in $script:c.checks) { @($script:c.sections) | Should -Contain $k.section }
+    }
     It 'lists the sections in report order' {
         @($script:c.sections) | Should -Be @('Subscription and Governance','Compute','Storage','Networking','Business Continuity','IAM, Security and Monitoring')
         $script:c.version | Should -Be '1.0.0'

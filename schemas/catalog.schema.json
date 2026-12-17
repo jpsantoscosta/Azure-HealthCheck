@@ -26,7 +26,7 @@
       "required": ["id", "section", "subsection", "title", "kind", "defaultRag", "ncsc", "ncscNotApplicable", "mcsb", "criterion", "justification", "recommendation", "references", "evidenceColumns"],
       "properties": {
         "id": { "type": "string", "pattern": "^(GOV|CMP|STG|NET|BCR|SEC|ENT)-\\d{3}$" },
-        "section": { "$ref": "#/definitions/text" },
+        "section": { "enum": ["Subscription and Governance", "Compute", "Storage", "Networking", "Business Continuity", "IAM, Security and Monitoring"] },
         "subsection": { "$ref": "#/definitions/text" },
         "title": { "$ref": "#/definitions/text" },
         "kind": { "enum": ["check", "inventory"] },

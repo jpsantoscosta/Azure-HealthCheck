@@ -267,7 +267,7 @@
       "ncsc": [],
       "ncscNotApplicable": false,
       "mcsb": null,
-      "criterion": "Lists storage accounts with their kind, replication setting, blob soft delete state and minimum TLS version.",
+      "criterion": "Lists storage accounts with their kind, replication setting, soft delete state and minimum TLS version, where the soft delete state is the file share setting on accounts that support file shares and the blob setting otherwise.",
       "justification": "The replication setting decides whether data survives the loss of a datacentre or a region. The list shows which accounts keep copies in one datacentre only.",
       "recommendation": "For each account, check that the replication setting matches how long the business can be without the data. Use zone-redundant or geo-redundant storage where data must survive the loss of a datacentre or region.",
       "references": [
@@ -345,12 +345,13 @@
       ],
       "ncscNotApplicable": false,
       "mcsb": "BR-2",
-      "criterion": "Checks whether blob soft delete is enabled on each storage account.",
-      "justification": "With blob soft delete on, Azure keeps a deleted or overwritten blob for the retention period and an administrator can restore it. With it off, the blob is gone as soon as it is deleted.",
-      "recommendation": "Enable blob soft delete with a retention period of at least seven days, which is the minimum Microsoft recommends, and enable container soft delete as well. Azure Policy can apply both settings across many accounts.",
+      "criterion": "Checks the soft delete state of each storage account, which is the file share setting on accounts that support file shares and the blob setting on accounts that do not.",
+      "justification": "With soft delete on, Azure keeps a deleted blob or file share for the retention period and an administrator can restore it. With it off, the data is gone as soon as it is deleted. On accounts that support file shares the listed state is the file share setting, so it does not show whether blob soft delete is on.",
+      "recommendation": "Enable soft delete for blobs and for file shares on each listed account, with a retention period of at least seven days, which is the minimum Microsoft recommends for blobs. On accounts that support file shares, check the blob setting separately, because the listed state is the file share setting.",
       "references": [
         "https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-overview",
-        "https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-container-overview"
+        "https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-container-overview",
+        "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-prevent-file-share-deletion"
       ],
       "evidenceColumns": [
         "SubscriptionName",
