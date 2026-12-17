@@ -1,10 +1,10 @@
 # Golden-file comparison for generated HTML.
-# Normalises CRLF to LF and trims the trailing newline on both sides before comparing.
+# Normalises CRLF to LF and trims all trailing CR and LF characters on both sides before comparing.
 # Set $env:AHC_UPDATE_GOLDEN = '1' to write the actual output to the golden path instead.
 
 function ConvertTo-AhcNormalisedHtml {
     param([string]$Text)
-    ($Text -replace "`r`n", "`n").TrimEnd("`n")
+    ($Text -replace "`r`n", "`n").TrimEnd("`r", "`n")
 }
 
 function Assert-AhcGoldenHtml {

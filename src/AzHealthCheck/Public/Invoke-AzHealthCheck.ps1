@@ -33,7 +33,7 @@ param(
     [int]$CpuHighThresholdPercent = 80,
     [int]$CpuTopNPerSubscription  = 20,
     [string[]]$RequiredTags = @(),
-    [string]$OutputPath = $(if ($IsWindows) { 'C:\TEMP\Health Check script' } else { Join-Path $HOME 'AzHealthCheck' })
+    [string]$OutputPath = $(if ($env:OS -eq 'Windows_NT') { 'C:\TEMP\Health Check script' } else { Join-Path $HOME 'AzHealthCheck' })
 )
 
 #=============================
@@ -59,9 +59,9 @@ Import-Module Az.Network -DisableNameChecking -ErrorAction SilentlyContinue
 
 # Get all subs scoped to the authenticated tenant -- prevents token errors for other tenants
 $tenantId = $ctx.Tenant.Id
-$subscriptions = Get-AzSubscription -TenantId $tenantId -WarningAction SilentlyContinue |
+$subscriptions = @(Get-AzSubscription -TenantId $tenantId -WarningAction SilentlyContinue |
     Where-Object { $_.State -in @('Enabled', 'Warned') } |
-    Sort-Object Name
+    Sort-Object Name)
 
 if (-not $subscriptions) {
     throw "No subscriptions found for the current login."
@@ -143,7 +143,7 @@ foreach ($sub in $subscriptions) {
     #-------------------------
     # Governance - RGs without locks
     #-------------------------
-    $rgList     = Get-AzResourceGroup
+    $rgList     = @(Get-AzResourceGroup)
     $rgTotalSub = $rgList.Count
 
     $allLocks = @()
@@ -200,7 +200,7 @@ foreach ($sub in $subscriptions) {
     #-------------------------
     # Compute - VMs (backup + legacy disks + v1.0.6 CPU p95)
     #-------------------------
-    $vmList     = Get-AzVM -Status -ErrorAction SilentlyContinue
+    $vmList     = @(Get-AzVM -Status -ErrorAction SilentlyContinue)
     $vmTotalSub = $vmList.Count
 
     $protectedVmNames = [System.Collections.Generic.HashSet[string]]::new()
@@ -397,7 +397,7 @@ foreach ($sub in $subscriptions) {
         $subCpuRows = @($vmCpuHighResults | Where-Object { $_.SubscriptionId -eq $sid })
         if ($subCpuRows.Count -gt $CpuTopNPerSubscription) {
             # Keep highest P95 only
-            $keep = $subCpuRows | Sort-Object CpuP95_7d -Descending | Select-Object -First $CpuTopNPerSubscription
+            $keep = @($subCpuRows | Sort-Object CpuP95_7d -Descending | Select-Object -First $CpuTopNPerSubscription)
 
             # Remove existing rows for this sub and re-add kept rows (preserve other subs)
             $vmCpuHighResults = @($vmCpuHighResults | Where-Object { $_.SubscriptionId -ne $sid }) + @($keep)
@@ -446,7 +446,7 @@ foreach ($sub in $subscriptions) {
     #-------------------------
     # Storage accounts - TLS, public access, soft delete, replication
     #-------------------------
-    $storageAccounts = Get-AzStorageAccount -ErrorAction SilentlyContinue
+    $storageAccounts = @(Get-AzStorageAccount -ErrorAction SilentlyContinue)
     $storageTotalSub = $storageAccounts.Count
 
     foreach ($st in $storageAccounts) {

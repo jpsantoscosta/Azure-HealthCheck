@@ -5,8 +5,8 @@
     Author                = 'Joao Paulo Costa'
     CompanyName           = 'getpractical.co.uk'
     Description           = 'Read-only Azure health check collector and HTML report generator.'
-    PowerShellVersion     = '7.2'
-    CompatiblePSEditions  = @('Core')
+    PowerShellVersion     = '5.1'
+    CompatiblePSEditions  = @('Desktop', 'Core')
     FunctionsToExport     = @('Invoke-AzHealthCheck')
     CmdletsToExport       = @()
     VariablesToExport     = @()

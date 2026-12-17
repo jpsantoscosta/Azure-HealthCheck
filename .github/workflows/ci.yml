@@ -14,3 +14,13 @@ jobs:
       - name: Run Pester tests
         shell: pwsh
         run: pwsh -NoProfile -File tests/Invoke-Tests.ps1
+
+  test-windows-powershell:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run Pester tests on Windows PowerShell 5.1
+        shell: powershell
+        run: powershell -NoProfile -File tests/Invoke-Tests.ps1

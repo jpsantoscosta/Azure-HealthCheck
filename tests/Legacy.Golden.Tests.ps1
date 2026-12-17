@@ -1,4 +1,5 @@
-Describe 'Legacy script against the fictitious tenant' {
+# Core only: on 5.1 a [pscustomobject] has no .Count, which the legacy script relies on; real Az objects do.
+Describe 'Legacy script against the fictitious tenant' -Skip:($PSVersionTable.PSEdition -eq 'Desktop') {
     BeforeAll {
         . $PSScriptRoot/helpers/AzStubs.ps1
         . $PSScriptRoot/helpers/Golden.ps1
