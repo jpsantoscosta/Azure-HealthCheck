@@ -3,7 +3,9 @@
 Compares two health check HTML reports, ignoring the run timestamps.
 .DESCRIPTION
 Drops lines containing 'Run (UTC):' or 'Report generated at', normalises line endings and
-outputs the differing lines as Compare-Object results ('<=' baseline only, '=>' candidate only).
+outputs the differences as Compare-Object results ('<=' baseline only, '=>' candidate only).
+Each table row (<tr> to </tr>) is joined into one line and compared as a whole, so a value that
+moves to another row is a difference. Rows and lines that only change order are not.
 Both files are read as UTF-8, so a BOM on either side is not a difference.
 Exit code: 0 when there are no differences, 1 otherwise.
 #>
@@ -38,6 +40,29 @@ function Remove-TrailingBlank {
 }
 $a = @(Remove-TrailingBlank -Lines $a)
 $b = @(Remove-TrailingBlank -Lines $b)
+
+# The report puts each cell on its own line. Join the lines of each table row, so cells are
+# compared together with the other cells of their row.
+function Join-TableRow {
+    param([string[]]$Lines)
+    $joined = New-Object 'System.Collections.Generic.List[string]'
+    $row = $null
+    foreach ($line in $Lines) {
+        if ($null -ne $row) {
+            [void]$row.Append($line)
+            if ($line -match '</tr>') { $joined.Add($row.ToString()); $row = $null }
+        }
+        elseif ($line -match '<tr[\s>]' -and $line -notmatch '</tr>') {
+            $row = New-Object System.Text.StringBuilder
+            [void]$row.Append($line)
+        }
+        else { $joined.Add($line) }
+    }
+    if ($null -ne $row) { $joined.Add($row.ToString()) }
+    $joined.ToArray()
+}
+$a = @(Join-TableRow -Lines $a)
+$b = @(Join-TableRow -Lines $b)
 
 $diff = @(Compare-Object -ReferenceObject $a -DifferenceObject $b -CaseSensitive)
 if ($diff.Count -gt 0) {

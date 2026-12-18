@@ -37,6 +37,19 @@ Describe 'Compare-AhcHtml' {
         Set-Content "$TestDrive/c.html" "<td>rg-b</td>"; Set-Content "$TestDrive/d.html" "<td>rg-c</td>"
         (& $script:Tool -Baseline "$TestDrive/c.html" -Candidate "$TestDrive/d.html").Count | Should -Be 2
     }
+    It 'reports a value that moved to another row, as whole rows' {
+        Write-Utf8 "$TestDrive/r1.html" "<table>`n<tr>`n<td>vm1</td>`n<td>uksouth</td>`n</tr>`n<tr>`n<td>vm2</td>`n<td>ukwest</td>`n</tr>`n</table>"
+        Write-Utf8 "$TestDrive/r2.html" "<table>`n<tr>`n<td>vm1</td>`n<td>ukwest</td>`n</tr>`n<tr>`n<td>vm2</td>`n<td>uksouth</td>`n</tr>`n</table>"
+        $d = @(& $script:Tool -Baseline "$TestDrive/r1.html" -Candidate "$TestDrive/r2.html")
+        $d.Count | Should -Be 4
+        @($d | Where-Object SideIndicator -eq '<=' | ForEach-Object InputObject) | Should -Contain '<tr><td>vm1</td><td>uksouth</td></tr>'
+        @($d | Where-Object SideIndicator -eq '=>' | ForEach-Object InputObject) | Should -Contain '<tr><td>vm1</td><td>ukwest</td></tr>'
+    }
+    It 'ignores rows that only changed order' {
+        Write-Utf8 "$TestDrive/o1.html" "<table>`n<tr>`n<td>vm1</td>`n</tr>`n<tr>`n<td>vm2</td>`n</tr>`n</table>"
+        Write-Utf8 "$TestDrive/o2.html" "<table>`n<tr>`n<td>vm2</td>`n</tr>`n<tr>`n<td>vm1</td>`n</tr>`n</table>"
+        & $script:Tool -Baseline "$TestDrive/o1.html" -Candidate "$TestDrive/o2.html" | Should -BeNullOrEmpty
+    }
     It 'exits 1 when lines differ and 0 when they do not' {
         Write-Utf8 "$TestDrive/e1.html" "<td>one</td>"
         Write-Utf8 "$TestDrive/e2.html" "<td>two</td>"
