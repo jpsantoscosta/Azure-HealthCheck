@@ -17,6 +17,15 @@ $RequiredTags = @($Settings.RequiredTags)
 $CpuHighThresholdPercent = $Settings.CpuHighThresholdPercent
 $CpuTopNPerSubscription  = $Settings.CpuTopNPerSubscription
 
+# Get-AzVM and Get-AzDisk give the resource group name in upper case. Rows use the name from the
+# group list that the governance collector read for this subscription.
+$rgNames = @{}
+foreach ($ahcRg in $Results.ResourceGroups.ToArray()) {
+    if ([string]$ahcRg.ResourceId -like "/subscriptions/$sid/*") {
+        $rgNames[[string]$ahcRg.ResourceGroupName] = [string]$ahcRg.ResourceGroupName
+    }
+}
+
 $naBefore = $Results.NotAssessed.Count
 $vmList   = @(Invoke-AhcRead -Results $Results -CheckIds @('GOV-003', 'CMP-003', 'CMP-004', 'CMP-005', 'BCR-001') -SubscriptionId $sid -Scope 'virtualMachines' -ScriptBlock {
     Get-AzVM -Status -ErrorAction Stop
@@ -90,7 +99,7 @@ $cpuStart = $cpuEnd.AddDays(-7)
 Write-Info ("Fetching CPU metrics for {0} VM(s) (one API call per VM -- may take a moment)..." -f $vmList.Count)
 foreach ($vm in $vmList) {
     $vmName   = $vm.Name
-    $rgName   = $vm.ResourceGroupName
+    $rgName   = Resolve-AhcResourceGroupName -Names $rgNames -Name $vm.ResourceGroupName
     $location = $vm.Location
 
     # Backup protection
@@ -270,7 +279,7 @@ foreach ($disk in $disks) {
         $Results.Rows.Disk.Add([pscustomobject]@{
             SubscriptionId   = $sid
             SubscriptionName = $sname
-            ResourceGroup    = $disk.ResourceGroupName
+            ResourceGroup    = Resolve-AhcResourceGroupName -Names $rgNames -Name $disk.ResourceGroupName
             DiskName         = $disk.Name
             Location         = $disk.Location
             SkuName          = $disk.Sku.Name

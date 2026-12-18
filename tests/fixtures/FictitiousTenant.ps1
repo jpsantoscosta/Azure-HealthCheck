@@ -301,6 +301,13 @@ function New-AhcFixtureData {
         }
     }
 
+    if ($Variant -contains 'UpperCaseComputeRg') {
+        # Get-AzVM and Get-AzDisk return the resource group name in upper case, as seen on real Azure,
+        # while Get-AzResourceGroup returns it as the group was created.
+        foreach ($vm in @($dataA.Vms))    { $vm.ResourceGroupName   = $vm.ResourceGroupName.ToUpperInvariant() }
+        foreach ($disk in @($dataA.Disks)) { $disk.ResourceGroupName = $disk.ResourceGroupName.ToUpperInvariant() }
+    }
+
     $subscriptions = @(
         [pscustomobject]@{ Id = $a; Name = 'Contoso Production';  State = 'Enabled';  TenantId = '11111111-1111-1111-1111-111111111111' }
         [pscustomobject]@{ Id = $b; Name = 'Contoso Development'; State = 'Enabled';  TenantId = '11111111-1111-1111-1111-111111111111' }

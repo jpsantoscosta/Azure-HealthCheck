@@ -38,7 +38,7 @@
     v1.1.0 - Add checks: Defender for Cloud plan coverage (Standard vs Free), stopped VMs (OS-stopped but not deallocated -- still incurring compute charges), and resource tagging gaps (RGs and VMs with no tags, or missing required tags via -RequiredTags param)
     v1.2.0 - Security: public-facing resources (App Services, Storage Accounts, and SQL servers/Managed Instances with public network access enabled) and privileged identity (permanent Owner/Contributor role assignments for users and groups that should be managed via PIM)
     v1.2.1 - Fix resource lock detection, and errors and the subscriptions-with-issues count when the tenant has a single subscription
-    v1.3.0 - Superseded by the AzHealthCheck module. A lock on a subscription-level resource no longer marks every resource group as locked. Key Vault, web app, storage, network and lock checks now read what Azure returns and no longer flag protected or unsupported resources.
+    v1.3.0 - Superseded by the AzHealthCheck module. A lock on a subscription-level resource no longer marks every resource group as locked. Key Vault, web app, storage, network and lock checks now read what Azure returns and no longer flag protected or unsupported resources. VM and disk rows show the resource group name as the group was created, not in upper case.
 #>
 
 <#
@@ -127,6 +127,17 @@ function Test-TagName {
     if ($null -eq $Tags) { return $false }
     foreach ($key in @($Tags.Keys)) { if ([string]$key -ieq $Name) { return $true } }
     return $false
+}
+
+#=============================
+# Helper: resource group name as Get-AzResourceGroup gives it
+#=============================
+function Resolve-RgName {
+    param([hashtable]$Names, [object]$Name)
+    # Get-AzVM and Get-AzDisk give the group name in upper case. A PowerShell hashtable ignores case, so the
+    # lookup finds the name as the group was created. A name not in the table is returned as given.
+    if ($Name -and $Names -and $Names.ContainsKey([string]$Name)) { return $Names[[string]$Name] }
+    return $Name
 }
 
 #=============================
@@ -448,6 +459,10 @@ foreach ($sub in $subscriptions) {
     $rgList     = Get-AzResourceGroup
     $rgTotalSub = $rgList.Count
 
+    # Compute rows show the group name from this list (see Resolve-RgName).
+    $rgNames = @{}
+    foreach ($rgEntry in @($rgList)) { if ($rgEntry.ResourceGroupName) { $rgNames[[string]$rgEntry.ResourceGroupName] = [string]$rgEntry.ResourceGroupName } }
+
     $allLocks = @()
     try { $allLocks = Get-AzResourceLock -ErrorAction SilentlyContinue } catch { }
 
@@ -559,7 +574,7 @@ foreach ($sub in $subscriptions) {
     Write-Info ("Fetching CPU metrics for {0} VM(s) (one API call per VM -- may take a moment)..." -f $vmList.Count)
     foreach ($vm in $vmList) {
         $vmName   = $vm.Name
-        $rgName   = $vm.ResourceGroupName
+        $rgName   = Resolve-RgName -Names $rgNames -Name $vm.ResourceGroupName
         $location = $vm.Location
 
         # Backup protection
@@ -731,7 +746,7 @@ foreach ($sub in $subscriptions) {
             $diskResults += [pscustomobject]@{
                 SubscriptionId   = $sid
                 SubscriptionName = $sname
-                ResourceGroup    = $disk.ResourceGroupName
+                ResourceGroup    = Resolve-RgName -Names $rgNames -Name $disk.ResourceGroupName
                 DiskName         = $disk.Name
                 Location         = $disk.Location
                 SkuName          = $disk.Sku.Name
