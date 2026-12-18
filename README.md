@@ -1,5 +1,9 @@
 # Azure Health Check
 
+[![PowerShell Gallery](https://img.shields.io/powershellgallery/v/AzHealthCheck?label=PowerShell%20Gallery)](https://www.powershellgallery.com/packages/AzHealthCheck)
+[![CI](https://github.com/jpsantoscosta/Azure-HealthCheck/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jpsantoscosta/Azure-HealthCheck/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/github/license/jpsantoscosta/Azure-HealthCheck)](LICENSE)
+
 Azure Health Check reads every Azure subscription in your current login context and writes two files: an HTML dashboard and an evidence JSON file. It covers governance, backup, compute, storage, network, Key Vault, Activity Log, SQL, Azure Policy, Defender for Cloud, tagging, public-facing resources and privileged identity.
 
 It only reads. It calls no Azure cmdlet that creates, changes or removes anything.
