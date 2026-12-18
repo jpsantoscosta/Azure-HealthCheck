@@ -29,5 +29,9 @@ $container = New-PesterContainer -ScriptBlock {
     }
 } -Data @{ Repo = "$repo"; Target = $target }
 
-Invoke-Pester -Container $container -Output Minimal | Out-Null
+# Invoke-Pester does not throw when a test fails, so check the result before reporting success.
+$run = Invoke-Pester -Container $container -Output Minimal -PassThru
+if ($run.Result -ne 'Passed' -or $run.PassedCount -lt 1) {
+    throw "Sample evidence was not regenerated: the Pester run reported '$($run.Result)'. $target is unchanged or incomplete."
+}
 Write-Host "Wrote $target"
