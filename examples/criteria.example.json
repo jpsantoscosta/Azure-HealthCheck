@@ -1,0 +1,10 @@
+{
+  "requiredTags": ["Environment", "Owner", "CostCentre"],
+  "cpuHighThresholdPercent": 90,
+  "cpuTopNPerSubscription": 10,
+  "production": {
+    "subscriptions": ["Contoso Production"],
+    "resourceGroupPatterns": ["rg-prod-*"],
+    "tag": { "name": "Environment", "value": "Production" }
+  }
+}
