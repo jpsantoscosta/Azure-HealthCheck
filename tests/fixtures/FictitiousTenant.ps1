@@ -358,7 +358,12 @@ function Register-AhcFictitiousTenant {
         }
         $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].Vms
     } @m
-    Mock Get-AzRecoveryServicesVault { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].Vaults } @m
+    Mock Get-AzRecoveryServicesVault {
+        if ($global:AhcFixtureData.Variants -contains 'VaultReadDenied' -and $global:AhcFixtureSubscriptionId -like 'aaaaaaaa*') {
+            throw 'AuthorizationFailed: the client does not have authorization to perform action Microsoft.RecoveryServices/vaults/read'
+        }
+        $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].Vaults
+    } @m
     Mock Get-AzRecoveryServicesBackupItem { $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].BackupItems } @m
     Mock Get-AzMetric {
         $avg = $global:AhcFixtureData.BySub[$global:AhcFixtureSubscriptionId].CpuAverages[$ResourceId]

@@ -30,6 +30,12 @@ Describe 'HTML for checks that were not assessed' {
             if ($found.Count -eq 0) { return '' }
             $found[0]
         }
+        # A number shown on a summary card, by span id; $null when the span is not there.
+        function script:Get-Summary {
+            param([string]$Html, [string]$Id)
+            $m = [regex]::Match($Html, "<span id='$Id'>(\d+)</span>")
+            if ($m.Success) { [int]$m.Groups[1].Value } else { $null }
+        }
         # The subscription header line.
         function script:Get-SubHeader {
             param([string]$Html, [string]$SubName)
@@ -44,10 +50,26 @@ Describe 'HTML for checks that were not assessed' {
             $script:Html | Should -Not -Match 'Not fully assessed'
             $script:Html | Should -Not -Match 'data-not-assessed'
         }
+        It 'shows no not-assessed share on the cards and no recount for it in the page script' {
+            $script:Html | Should -Not -Match 'summary-(subs|rg|vm)-na'
+            $script:Html | Should -Not -Match 'data-(rg|vm)-unknown'
+        }
     }
 
     Context 'Lock read denied in Contoso Production' {
         BeforeAll { $script:Html = Get-Html -Variant Base, LockReadDenied }
+        It 'counts the groups whose locks could not be read as not assessed, not ok' {
+            # Contoso Production has 3 groups and its lock read failed; Fabrikam has 1 group without a lock.
+            $script:Html | Should -Match "data-subscription-id='aaaaaaaa-0000-0000-0000-000000000001'[^>]* data-rg-unknown='3'"
+            Get-Summary -Html $script:Html -Id 'summary-rg-bad'  | Should -Be 25
+            Get-Summary -Html $script:Html -Id 'summary-rg-na'   | Should -Be 75
+            Get-Summary -Html $script:Html -Id 'summary-rg-good' | Should -Be 0
+        }
+        It 'recounts the not-assessed shares in the page script, which runs when the page loads' {
+            $script:Html | Should -Match 'data-rg-unknown'
+            $script:Html | Should -Match 'setText\("summary-rg-na", rgNaP\)'
+            $script:Html | Should -Match 'setText\("summary-vm-na", vmNaP\)'
+        }
         It 'replaces the tick in the lock section with the reason' {
             $sec = Get-Section -Html $script:Html -Title 'Governance - Resource group locks'
             $sec | Should -Not -BeNullOrEmpty
@@ -62,6 +84,20 @@ Describe 'HTML for checks that were not assessed' {
             Get-SubHeader -Html $script:Html -SubName 'Contoso Production' | Should -Match 'Not fully assessed'
             Get-SubHeader -Html $script:Html -SubName 'Contoso Development' | Should -Not -Match 'Not fully assessed'
             $script:Html | Should -Match "data-subscription-id='aaaaaaaa-0000-0000-0000-000000000001'[^>]*data-not-assessed='1'"
+        }
+    }
+
+    Context 'Backup vault read denied in Contoso Production' {
+        BeforeAll { $script:Html = Get-Html -Variant Base, VaultReadDenied }
+        It 'counts the VMs whose backup could not be read as not assessed, not ok' {
+            # Contoso Production has 2 VMs and no other subscription has any.
+            $script:Html | Should -Match "data-subscription-id='aaaaaaaa-0000-0000-0000-000000000001'[^>]* data-vm-unknown='2'"
+            Get-Summary -Html $script:Html -Id 'summary-vm-bad'  | Should -Be 0
+            Get-Summary -Html $script:Html -Id 'summary-vm-na'   | Should -Be 100
+            Get-Summary -Html $script:Html -Id 'summary-vm-good' | Should -Be 0
+        }
+        It 'leaves the resource group card without a not-assessed share' {
+            Get-Summary -Html $script:Html -Id 'summary-rg-na' | Should -BeNullOrEmpty
         }
     }
 

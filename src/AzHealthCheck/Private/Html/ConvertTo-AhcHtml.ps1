@@ -98,6 +98,36 @@ if ($anyNotAssessed -and $totalSubs -gt 0) {
 }
 $rgBadPercent,      $rgGoodPercent      = $rgPerc
 $vmBadPercent,      $vmGoodPercent      = $vmPerc
+
+# Resource groups whose locks, and VMs whose backup, could not be read have no finding rows,
+# but they are not ok either: count them as not assessed, by subscription and in total.
+$rgNaBySub  = @{}
+$vmNaBySub  = @{}
+$rgNaGlobal = 0
+$vmNaGlobal = 0
+foreach ($naStat in $subStats) {
+    $naStatKey = [string]$naStat.Id
+    if (-not $naBySub.ContainsKey($naStatKey)) { continue }
+    $naStatIds = @($naBySub[$naStatKey].ToArray() | ForEach-Object { @($_.CheckIds) })
+    if ($naStatIds -contains 'GOV-002') {
+        $rgNaBySub[$naStatKey] = [math]::Max(0, [int]$naStat.RgTotal - [int]$naStat.RgBad)
+        $rgNaGlobal += $rgNaBySub[$naStatKey]
+    }
+    if ($naStatIds -contains 'BCR-001') {
+        $vmNaBySub[$naStatKey] = [math]::Max(0, [int]$naStat.VmTotal - [int]$naStat.VmBad)
+        $vmNaGlobal += $vmNaBySub[$naStatKey]
+    }
+}
+$rgNaPercent = 0
+if ($rgNaGlobal -gt 0 -and $totalRgAll -gt 0) {
+    $rgNaPercent   = [int][math]::Round(($rgNaGlobal * 100.0) / $totalRgAll)
+    $rgGoodPercent = [math]::Max(0, 100 - $rgBadPercent - $rgNaPercent)
+}
+$vmNaPercent = 0
+if ($vmNaGlobal -gt 0 -and $totalVmAll -gt 0) {
+    $vmNaPercent   = [int][math]::Round(($vmNaGlobal * 100.0) / $totalVmAll)
+    $vmGoodPercent = [math]::Max(0, 100 - $vmBadPercent - $vmNaPercent)
+}
 $storageBadPercent, $storageGoodPercent = $storagePerc
 
 $totalVmLegacyDisks = ($vmDiskModernResults | Measure-Object).Count
@@ -605,6 +635,14 @@ $subsNaSpan = ''
 if ($anyNotAssessed) {
     $subsNaSpan = "`n    &nbsp;&middot;&nbsp;`n    <span class='bad' style='color:#b45309'><span id='summary-subs-na'>$subsNaPercent</span>% not fully assessed</span>"
 }
+$rgNaSpan = ''
+if ($rgNaGlobal -gt 0) {
+    $rgNaSpan = "`n    &nbsp;&middot;&nbsp;`n    <span class='bad' style='color:#b45309'><span id='summary-rg-na'>$rgNaPercent</span>% not assessed</span>"
+}
+$vmNaSpan = ''
+if ($vmNaGlobal -gt 0) {
+    $vmNaSpan = "`n    &nbsp;&middot;&nbsp;`n    <span class='bad' style='color:#b45309'><span id='summary-vm-na'>$vmNaPercent</span>% not assessed</span>"
+}
 
 [void]$htmlSb.AppendLine(@"
 <div class='card'>
@@ -625,7 +663,7 @@ if ($anyNotAssessed) {
   <div class='card-sub'>
     <span class='bad'><span id='summary-rg-bad'>$rgBadPercent</span>% affected</span>
     &nbsp;&middot;&nbsp;
-    <span class='good'><span id='summary-rg-good'>$rgGoodPercent</span>% ok</span>
+    <span class='good'><span id='summary-rg-good'>$rgGoodPercent</span>% ok</span>$rgNaSpan
   </div>
 </div>
 "@)
@@ -637,7 +675,7 @@ if ($anyNotAssessed) {
   <div class='card-sub'>
     <span class='bad'><span id='summary-vm-bad'>$vmBadPercent</span>% affected</span>
     &nbsp;&middot;&nbsp;
-    <span class='good'><span id='summary-vm-good'>$vmGoodPercent</span>% ok</span>
+    <span class='good'><span id='summary-vm-good'>$vmGoodPercent</span>% ok</span>$vmNaSpan
   </div>
 </div>
 "@)
@@ -863,6 +901,8 @@ foreach ($sub in $subscriptions) {
     $naBadge = ''
     if ($naSub.Count -gt 0) {
         $naAttr  = " data-not-assessed='1'"
+        if ($rgNaBySub[[string]$sid]) { $naAttr += " data-rg-unknown='$($rgNaBySub[[string]$sid])'" }
+        if ($vmNaBySub[[string]$sid]) { $naAttr += " data-vm-unknown='$($vmNaBySub[[string]$sid])'" }
         $naBadge = " <span style='color:#b45309'>(Not fully assessed: $($naSub.Count) read(s) failed)</span>"
     }
 
@@ -1205,15 +1245,34 @@ document.addEventListener('DOMContentLoaded', function () {
 if ($anyNotAssessed) {
     # Recount the not-assessed share when subscriptions are toggled, so a subscription with a
     # failed read and no findings never counts as healthy. Only runs when a read failed.
+    # Resource groups whose locks, and VMs whose backup, could not be read count the same way.
     # Each pair is (text to find, replacement). The replacements are in parentheses because the
     # comma binds tighter than +.
+    $jsUnknown = @'
+    setText("summary-storage-good", pStg.good);
+    var rgNa = 0, vmNa = 0;
+    checkboxes.forEach(function (cb) {
+      if (!cb.checked) { return; }
+      var s = document.querySelector(".sub-section[data-subscription-id='" + cb.getAttribute("data-sub-id") + "']");
+      if (!s) { return; }
+      rgNa += parseInt(s.getAttribute("data-rg-unknown") || "0");
+      vmNa += parseInt(s.getAttribute("data-vm-unknown") || "0");
+    });
+    var rgNaP = rgTotal ? Math.round((rgNa * 100) / rgTotal) : 0;
+    var vmNaP = vmTotal ? Math.round((vmNa * 100) / vmTotal) : 0;
+    setText("summary-rg-na", rgNaP);
+    setText("summary-rg-good", rgTotal ? Math.max(0, 100 - pRg.bad - rgNaP) : 0);
+    setText("summary-vm-na", vmNaP);
+    setText("summary-vm-good", vmTotal ? Math.max(0, 100 - pVm.bad - vmNaP) : 0);
+'@
     $jsEdits = @(
         @('    var subsBad = 0;', ('    var subsBad = 0;' + "`n" + '    var subsNa = 0;')),
         @('      if (hasIssue) { subsBad++; }', '      if (hasIssue) { subsBad++; } else if (section.getAttribute("data-not-assessed") === "1") { subsNa++; }'),
         @('    setText("summary-subs-good", pSubs.good);',
           ('    var naP = subsTotalSelected ? Math.round((subsNa * 100) / subsTotalSelected) : 0;' + "`n" +
            '    setText("summary-subs-good", subsTotalSelected ? Math.max(0, 100 - pSubs.bad - naP) : 0);' + "`n" +
-           '    setText("summary-subs-na", naP);'))
+           '    setText("summary-subs-na", naP);')),
+        @('    setText("summary-storage-good", pStg.good);', (($jsUnknown -replace "`r`n", "`n").TrimEnd("`n")))
     )
     foreach ($edit in $jsEdits) {
         $jsLf = $js -replace "`r`n", "`n"
