@@ -7,6 +7,22 @@ Describe 'Checks that could not be assessed' {
         $script:SubA = 'aaaaaaaa-0000-0000-0000-000000000001'
     }
 
+    Context 'A read that fails after returning some objects' {
+        It 'returns nothing and records the read, so a partial list is never used' {
+            $out = InModuleScope AzHealthCheck {
+                $r = @{ NotAssessed = New-Object 'System.Collections.Generic.List[object]' }
+                $o = @(Invoke-AhcRead -Results $r -CheckIds @('CMP-003') -SubscriptionId 'sub-1' -Scope 'virtualMachines' -ScriptBlock {
+                    'vm-page-1'
+                    throw 'Second page failed'
+                })
+                [pscustomobject]@{ Out = $o; NotAssessed = $r.NotAssessed.ToArray() }
+            }
+            @($out.Out).Count | Should -Be 0
+            @($out.NotAssessed).Count | Should -Be 1
+            $out.NotAssessed[0].Reason | Should -Be 'Second page failed'
+        }
+    }
+
     Context 'No read errors' {
         BeforeAll {
             Register-AhcFictitiousTenant -ModuleName AzHealthCheck

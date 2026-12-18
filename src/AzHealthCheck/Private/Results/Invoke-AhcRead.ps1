@@ -7,6 +7,8 @@ function Invoke-AhcRead {
     that builds rows is never recorded as a read failure. On an exception an entry with CheckIds,
     SubscriptionId, Scope and Reason (first line of the message with text, at most 300 characters) is added
     to Results.NotAssessed and $null is returned. A read that returns nothing is not a failure.
+    The output is held until the read finishes, so a paged read that fails after its first page
+    returns nothing instead of a partial list.
 .OUTPUTS
     The output of the script block, or $null when it threw.
 #>
@@ -21,7 +23,7 @@ param(
 
 # The script block sees the caller's variables, so keep local names unlikely to clash.
 try {
-    & $ScriptBlock
+    $ahcOutput = @(& $ScriptBlock)
 }
 catch {
     $ahcMessage = [string]$_.Exception.Message
@@ -35,4 +37,5 @@ catch {
     # Emit nothing: the caller sees $null, and @() around the call gives an empty array.
     return
 }
+$ahcOutput
 }
