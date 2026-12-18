@@ -191,7 +191,7 @@ These are not in the current design. Comparison mode is the strongest candidate 
 
 Pull requests are welcome. Use GitHub Issues for bugs and feature requests.
 
-Tests run with Pester 5.6 or later on Windows PowerShell 5.1 and PowerShell 7:
+Tests run with Pester 6 or later on Windows PowerShell 5.1 and PowerShell 7. The runner installs it if it is missing:
 
 ```powershell
 ./tests/Invoke-Tests.ps1

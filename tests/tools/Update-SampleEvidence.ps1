@@ -4,7 +4,7 @@
 $repo   = Resolve-Path (Join-Path $PSScriptRoot '../..')
 $target = Join-Path $repo 'examples/sample-evidence.json'
 
-$minimum = [version]'5.6.0'
+$minimum = [version]'6.0.0'
 if (-not (Get-Module -Name Pester | Where-Object { $_.Version -ge $minimum })) {
     Import-Module -Name Pester -MinimumVersion $minimum
 }
