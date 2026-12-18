@@ -62,6 +62,9 @@ if (Test-Path -LiteralPath $basePath -PathType Leaf) {
 if (-not (Test-Path -LiteralPath $basePath)) {
     New-Item -Path $basePath -ItemType Directory -Force -ErrorAction Stop | Out-Null
 }
+# .NET file calls resolve a relative path against the process folder, not the current
+# PowerShell location, so work with the full path from here on.
+$basePath = (Resolve-Path -LiteralPath $basePath -ErrorAction Stop).ProviderPath
 
 $results = Invoke-AhcCollection -Settings $settings
 $tenantId = $results.Context.TenantId

@@ -19,6 +19,19 @@ Describe 'Invoke-AzHealthCheck before it reads Azure' {
         { Invoke-AzHealthCheck -OutputPath $global:AhcEarlyDir } | Should -Throw '*stop after the first read*'
         $global:AhcFolderSeen | Should -BeTrue
     }
+    It 'writes HTML and evidence into a relative output folder under the current location' {
+        Register-AhcFictitiousTenant -ModuleName AzHealthCheck
+        $rel = 'rel-out-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+        Push-Location -LiteralPath $TestDrive
+        try { $r = Invoke-AzHealthCheck -OutputPath $rel } finally { Pop-Location }
+        $expected = Join-Path $TestDrive $rel
+        [System.IO.Path]::IsPathRooted($r.EvidencePath) | Should -BeTrue
+        Split-Path -Parent $r.EvidencePath | Should -Be $expected
+        Split-Path -Parent $r.HtmlPath | Should -Be $expected
+        Test-Path -LiteralPath $r.EvidencePath -PathType Leaf | Should -BeTrue
+        Test-Path -LiteralPath $r.HtmlPath -PathType Leaf | Should -BeTrue
+    }
+
     It 'stops before any Azure read when the output path is a file' {
         Register-AhcFictitiousTenant -ModuleName AzHealthCheck
         $file = Join-Path $TestDrive 'not-a-folder.txt'
