@@ -1,0 +1,147 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "AzHealthCheck evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "tool", "catalog", "run", "checks"],
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" }
+      }
+    },
+    "catalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": {
+        "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" }
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["startedUtc", "tenantId", "executedBy", "subscriptions", "parameters", "criteria", "pseudonymised"],
+      "properties": {
+        "startedUtc": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$" },
+        "tenantId": { "type": "string" },
+        "executedBy": { "type": "string" },
+        "subscriptions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name", "state"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "name": { "type": "string" },
+              "state": { "type": "string" }
+            }
+          }
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["requiredTags", "cpuHighThresholdPercent", "cpuTopNPerSubscription"],
+          "properties": {
+            "requiredTags": { "type": "array", "items": { "type": "string" } },
+            "cpuHighThresholdPercent": { "type": "integer" },
+            "cpuTopNPerSubscription": { "type": "integer" }
+          }
+        },
+        "criteria": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "requiredTags": { "type": "array", "items": { "type": "string" } },
+                "cpuHighThresholdPercent": { "type": "integer", "minimum": 1, "maximum": 100 },
+                "cpuTopNPerSubscription": { "type": "integer", "minimum": 0 },
+                "production": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "minProperties": 1,
+                  "properties": {
+                    "subscriptions": { "type": "array", "items": { "type": "string" } },
+                    "resourceGroupPatterns": { "type": "array", "items": { "type": "string" } },
+                    "tag": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["name", "value"],
+                      "properties": {
+                        "name": { "type": "string", "minLength": 1 },
+                        "value": { "type": "string", "minLength": 1 }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "pseudonymised": { "type": "boolean" }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/check" }
+    }
+  },
+  "definitions": {
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status", "counts", "rows", "notAssessed"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^(GOV|CMP|STG|NET|BCR|SEC|ENT)-\\d{3}$" },
+        "status": { "enum": ["Pass", "Fail", "NotAssessed", "NotApplicable", "Info"] },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["evaluated", "rows", "notAssessed"],
+          "properties": {
+            "evaluated": { "type": ["integer", "null"], "minimum": 0 },
+            "rows": { "type": "integer", "minimum": 0 },
+            "notAssessed": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["subscriptionId", "resourceId", "values"],
+            "properties": {
+              "subscriptionId": { "type": "string", "minLength": 1 },
+              "resourceId": { "type": ["string", "null"] },
+              "values": {
+                "type": "object",
+                "additionalProperties": { "type": ["string", "number", "boolean", "null"] }
+              }
+            }
+          }
+        },
+        "notAssessed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["subscriptionId", "scope", "reason"],
+            "properties": {
+              "subscriptionId": { "type": "string" },
+              "scope": { "type": "string" },
+              "reason": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

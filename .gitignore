@@ -1,0 +1,4 @@
+*.evidence.json
+out/
+Azure-HealthCheck_*.html
+testResults.xml

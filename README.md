@@ -1,180 +1,214 @@
 # Azure Health Check
 
-**Azure Health Check HTML Report for governance, compute, storage, network, Key Vault, Activity Log, SQL and Azure Policy.**
+Azure Health Check reads every Azure subscription in your current login context and writes two files: an HTML dashboard and an evidence JSON file. It covers governance, backup, compute, storage, network, Key Vault, Activity Log, SQL, Azure Policy, Defender for Cloud, tagging, public-facing resources and privileged identity.
 
-This PowerShell script generates a full HTML-based health report across every Azure subscription available in your current context.  
-It analyses common governance gaps, security misconfigurations, compute/storage/network risks, Key Vault configuration, upcoming expirations, and more.
+It only reads. It calls no Azure cmdlet that creates, changes or removes anything.
 
----
-
-## 📊 Features
-
-### **✔ Governance**
-- Detects Resource Groups without management locks
-- Highlights potential accidental-deletion risks
-
-### **✔ Backup**
-- Lists all VMs not protected by Azure Backup
-- Cross-checks across all Recovery Services Vaults
-
-### **✔ Compute**
-- VMs with legacy disks (HDD / unmanaged)
-- VMs without backup
-- **VMs with high CPU** — flags VMs whose P95 CPU utilisation (hourly average over 7 days) exceeds the threshold (default 80%)
-- Unattached disks
-- Unattached Public IPs
-- **Stopped VMs** — VMs in OS-stopped state (not deallocated). These still incur compute charges.
-
-### **✔ Storage Accounts**
-- TLS version issues (TLS 1.0 / 1.1)
-- Blob public access enabled
-- Soft delete status (Blob / File)
-- Replication tier (GRS, ZRS, etc.)
-- **Public network access** — Storage Accounts with no network firewall (DefaultAction: Allow)
-
-### **✔ Network**
-- Subnets without NSG
-- NICs without NSG
-- Inbound NSG rules exposing RDP/SSH to the Internet
-
-### **✔ Key Vault**
-- Vaults without purge protection
-- Secrets, certificates and keys expiring within 90 days
-
-### **✔ Activity Log**
-- Checks whether subscription-level Activity Log diagnostics are configured
-- Supports any destination: Log Analytics, Storage Account, Event Hub, or Partner
-
-### **✔ SQL Inventory**
-- Inventory of all SQL instances across subscriptions:
-  - Azure SQL logical servers
-  - Azure SQL Managed Instances
-  - SQL Server on Azure VMs (SQL IaaS Agent)
-
-### **✔ Azure Policy**
-- Inventory of all Policy assignments at subscription scope
-- Shows display name, scope, and policy definition ID
-
-### **✔ Defender for Cloud**
-- Defender plan coverage per subscription (Standard vs Free)
-- Free tier means the workload is not actively monitored by Defender
-
-### **✔ Resource Tagging**
-- Resource groups and VMs with no tags
-- Or missing required tags if `-RequiredTags` is specified
-
-### **✔ Public-facing Resources**
-- **App Services** with `PublicNetworkAccess` not explicitly set to `Disabled`
-- **Storage Accounts** with no network firewall (`DefaultAction: Allow`)
-- **SQL logical servers** with `publicNetworkAccess` not set to `Disabled`
-- **SQL Managed Instances** with `publicDataEndpointEnabled` set to `true`
-
-### **✔ Privileged Identity**
-- Permanent `Owner` and `Contributor` role assignments for **users and groups** (i.e. not service principals or managed identities)
-- These direct permanent assignments should be replaced with PIM-eligible assignments to enforce just-in-time access
-- Note: PIM-eligible (not yet activated) assignments are not returned by the Azure RBAC API and are therefore not listed
+The tool is now the `AzHealthCheck` PowerShell module. The script `Invoke-AzHealthCheck` on the PowerShell Gallery is superseded and gets no new features. See [Moving from the script](#moving-from-the-script).
 
 ---
 
-## 🧰 Output
+## Install
 
-The script generates a **single HTML dashboard** with:
-
-- Summary cards
-- Donut chart (risk by category)
-- Heat map (subscription vs issue type)
-- Top 5 subscriptions by risk
-- Per-subscription detailed tables
-- Export-to-CSV buttons for each section
-
----
-
-## 🚀 Usage
-
-### Install from PowerShell Gallery
+The module runs on Windows PowerShell 5.1 and on PowerShell 7.2 or later. It uses the Az PowerShell modules, which the manifest does not install for you.
 
 ```powershell
-Install-Script -Name Invoke-AzHealthCheck -Force
+Install-Module Az -Scope CurrentUser
+Install-Module AzHealthCheck -Scope CurrentUser
+Connect-AzAccount
+Invoke-AzHealthCheck
 ```
 
-### Run
+The checks run against every subscription in the Enabled or Warned state that the signed-in account can see. Other subscriptions are not queried.
+
+---
+
+## Run
 
 ```powershell
 Invoke-AzHealthCheck
 Invoke-AzHealthCheck -OpenAfterExport
+Invoke-AzHealthCheck -RequiredTags 'Environment','Owner' -CpuHighThresholdPercent 90
+Invoke-AzHealthCheck -CriteriaPath .\criteria.json -OutputPath D:\Reports
 ```
+
+The command returns an object with `HtmlPath` and `EvidencePath`. A path is empty when that file was not requested.
 
 ### Parameters
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `-OpenAfterExport` | Switch | `$false` | Automatically opens the HTML report after generation |
-| `-CpuHighThresholdPercent` | Int | `80` | CPU P95 threshold (%) above which a VM is flagged as high-CPU |
+| `-OpenAfterExport` | Switch | `$false` | Opens the HTML report in the default browser after it is written |
+| `-CpuHighThresholdPercent` | Int | `80` | P95 CPU utilisation (%) above which a VM is flagged as high-CPU |
 | `-CpuTopNPerSubscription` | Int | `20` | Maximum number of high-CPU VMs reported per subscription |
-| `-RequiredTags` | String[] | `@()` | List of required tag names to check (e.g. `'Environment','Owner'`). If empty, reports resources with no tags at all |
+| `-RequiredTags` | String[] | `@()` | Tag names every resource group and VM must carry, for example `'Environment','Owner'`. If empty, the check lists resources with no tags at all |
+| `-CriteriaPath` | String | none | Path to a client criteria file. See [Criteria file](#criteria-file). A parameter you pass on the command line wins over the file |
+| `-OutputFormat` | `Html`, `Json` | both | Which files to write. `Html` is the dashboard, `Json` is the evidence file |
+| `-OutputPath` | String | `C:\TEMP\Health Check script` on Windows, `AzHealthCheck` in your home folder elsewhere | Folder the files are written to. It is created if it does not exist |
+
+---
+
+## What it checks
+
+- Governance: subscriptions in scope, resource groups without a management lock, resource groups and VMs with missing tags, Azure Policy assignments at subscription scope.
+- Compute: unattached managed disks, unattached public IP addresses, VMs stopped but not deallocated (still billed for compute), VMs on Standard HDD or unmanaged disks, VMs whose P95 CPU over seven days is above the threshold, SQL instances (Azure SQL, Managed Instance and SQL Server on VMs).
+- Storage: storage accounts that accept TLS below 1.2, allow public blob access, have no soft delete, or have a firewall that allows all networks.
+- Network: subnets and network interfaces without a network security group, and NSG rules that allow RDP or SSH from the internet.
+- Business continuity: VMs not protected by Azure Backup, checked against every Recovery Services vault.
+- Security and monitoring: Key Vaults without purge protection, Key Vault secrets, keys and certificates expiring within 90 days, Defender for Cloud plans on the Free tier, App Services and SQL servers reachable from public networks, active Owner or Contributor assignments for users and groups, and subscriptions with no Activity Log export.
+
+The module has 26 checks, each with an ID such as `STG-002` and its criterion, justification and recommendation, held in `src/AzHealthCheck/catalog/checks.json`. Privileged identity lists only role assignments that are active. Azure RBAC does not return PIM-eligible assignments that nobody has activated yet.
+
+---
+
+## Output
+
+### HTML report
+
+The HTML dashboard is the same one the script wrote: summary cards, a donut chart of risk by category, a heat map of subscriptions against issue type, the five subscriptions with the most findings, detailed tables for each subscription and an export-to-CSV button for each section. Run against a tenant with no read errors and no criteria file, the module writes the same HTML as version 1.3.0 of the script. When a read fails, the module also marks the affected sections and subscriptions as not fully assessed, which the script does not do.
+
+### Evidence JSON
+
+The evidence file sits next to the HTML and has the same name with `.evidence.json` on the end. It records, for each of the 26 checks, a status, the counts behind it, the rows found and the reads that failed. It also holds the tool and catalog versions, the tenant and subscriptions scanned, who ran the check, the parameters used and a copy of the criteria file. The format is described by `evidence.schema.json` in the [schemas folder of the repository](https://github.com/jpsantoscosta/Azure-HealthCheck/tree/main/schemas).
+
+The file contains tenant, subscription and resource IDs and the sign-in name of the person who ran the check. Treat it as client data.
+
+Each check has one of these statuses.
+
+| Status | Meaning |
+|--------|---------|
+| `Pass` | The check read everything it needed, found nothing wrong |
+| `Fail` | The check found at least one row. The rows hold the affected resources |
+| `NotAssessed` | A read failed, so the result is unknown. This is not a pass. The `notAssessed` list gives the subscription, the scope and the first line of the error |
+| `NotApplicable` | The check read everything but had nothing to evaluate, for example VM checks in a tenant with no VMs |
+| `Info` | The check is an inventory with no pass or fail. It lists what exists |
+
+`NotAssessed` matters most when you read a report. A missing permission, a throttled call or a provider that is not registered makes a read fail. The module records the failure and carries on with the other reads. The check is not marked `Pass`, because the data to say so was never read. An inventory check is `NotAssessed` only when it has no rows and a read failed. If it has rows, the status is `Info` and the failed read is still listed in `notAssessed`.
+
+A check can show `Fail` and also list failed reads. The rows are real findings, and the failed reads mean there may be more.
 
 ### Output location
 
 ```
 C:\TEMP\Health Check script\
 Azure-HealthCheck_<TenantId>_MULTI_<timestamp>.html
+Azure-HealthCheck_<TenantId>_MULTI_<timestamp>.evidence.json
 ```
+
+Use `-OutputPath` to write somewhere else.
 
 ---
 
-## 🔐 Required Permissions
+## Criteria file
 
-The script is read-only and does not modify any resources.
+A criteria file records the standards you agreed with a client, so a run applies them without a long command line. It is JSON and follows `criteria.schema.json` in the [schemas folder of the repository](https://github.com/jpsantoscosta/Azure-HealthCheck/tree/main/schemas). Every property is optional.
+
+```json
+{
+  "requiredTags": ["Environment", "Owner", "CostCentre"],
+  "cpuHighThresholdPercent": 90,
+  "cpuTopNPerSubscription": 10,
+  "production": {
+    "subscriptions": ["Contoso Production"],
+    "resourceGroupPatterns": ["rg-prod-*"],
+    "tag": { "name": "Environment", "value": "Production" }
+  }
+}
+```
+
+| Property | Effect |
+|----------|--------|
+| `requiredTags` | Tag names that resource groups and VMs must carry. Same as `-RequiredTags` |
+| `cpuHighThresholdPercent` | Same as `-CpuHighThresholdPercent` |
+| `cpuTopNPerSubscription` | Same as `-CpuTopNPerSubscription` |
+| `production` | Limits the management lock check to production resource groups. A group is in scope if its subscription is listed by name or ID, its name matches a pattern, or it carries the tag. With no `production` property, every resource group is in scope |
+
+A parameter you pass on the command line wins over the file, and the file wins over the defaults. The file is copied into the evidence JSON, so a reader can see which standards a result was judged against. A copy is in `examples/criteria.example.json`.
+
+---
+
+## Required permissions
+
+The module is read-only and does not modify any resources.
 
 | Component | Required Role |
 |-----------|--------------|
 | Resources (VMs, RGs, storage, network, App Services, etc.) | Reader |
-| Key Vault expiry metadata | Key Vault Secrets User (or custom: `secrets/read`, `keys/read`, `certificates/read`) |
+| Key Vault expiry metadata | Key Vault Reader on vaults that use Azure RBAC. It reads the expiry dates but not the secret values or key material. On vaults that use access policies, a policy with List on keys, secrets and certificates |
 | Recovery Services Vault (backup items) | Reader (or Backup Reader in restricted tenants) |
 | CPU metrics | Monitoring Reader (or `Microsoft.Insights/metrics/read`) |
 | Role assignments (Privileged Identity check) | Reader (includes `Microsoft.Authorization/roleAssignments/read`) |
 
----
-
-## 📝 Roadmap
-
-### 🔒 Security
-- Managed Identity gaps — VMs/App Services still using service principal passwords
-- Entra ID guest users — subscriptions with high numbers of guests with elevated roles
-
-### 💰 Cost
-- Stopped (deallocated) VMs — off for >30 days, still incurring disk costs
-- Undersized/idle VMs — VMs running at <5% avg CPU (complement to the existing high CPU check)
-- Old snapshots — disk snapshots older than 90 days
-
-### 📋 Compliance
-- Diagnostic settings on resources — Key Vaults, Storage Accounts, NSGs missing diagnostics
-- Azure Advisor integration — pull high/medium severity recommendations into the report
-
-### 🛠 Usability
-- Email report — send the HTML report via SendGrid/SMTP after generation
-- Dark mode UI for HTML report
-- Scheduled run via Azure Automation — runbook wrapper to save reports to Blob Storage on a schedule
-- PDF export
-- Comparison mode — diff two reports to highlight what's new or fixed since the last run
+When a role is missing, the affected checks come back as `NotAssessed` instead of silently passing.
 
 ---
 
-## 🤝 Contributing
+## Moving from the script
 
-Pull requests are welcome!  
-Feel free to submit issues or feature requests using GitHub Issues.
+The script `Invoke-AzHealthCheck` on the PowerShell Gallery is superseded by this module. Version 1.3.0 of the script prints a warning that points here. It also fixes the Key Vault, App Service, storage, network, public IP, tagging and management lock checks. In version 1.2.1 these checks misread what Azure returns, or listed resources that are protected, in use or not supported. VM and disk rows also show the resource group name as the group was created, where 1.2.1 showed it in upper case. Apart from those fixes it behaves as version 1.2.1. To move to the module, install it:
+
+```powershell
+Install-Module AzHealthCheck -Scope CurrentUser
+```
+
+The command name, the original four parameters and the HTML report are unchanged, so existing runs keep working. New in the module are the evidence JSON, `NotAssessed` reporting, the criteria file, `-OutputPath` and `-OutputFormat`.
 
 ---
 
-## 🧑‍💻 Author
+## Roadmap
 
-João Paulo Costa  
-Blog: https://getpractical.co.uk  
+Phase 1 is what this repository ships today: the collector, the evidence JSON and the criteria file. The items below are planned and do not exist yet.
+
+### Phase 2
+
+Phase 2 adds checks that fill the gaps against the report sections, and a report builder that turns the evidence JSON into the finished health check report.
+
+- Subscription and governance: management group hierarchy, subscription quota usage, compliance state of assigned initiatives.
+- Compute: Azure Advisor cost and rightsizing recommendations, auto-shutdown on non-production VMs, VM SKU modernisation from Advisor, VMs deallocated for more than 30 days, idle VMs under 5% CPU, disk snapshots older than 90 days.
+- Storage: v1 (classic) storage accounts, container soft delete.
+- Networking: VNet and peering inventory, route tables and user-defined routes, Bastion and public IPs on VMs.
+- Business continuity: Recovery Services vault settings (soft delete, immutability, cross-region restore), VM zone and availability set placement.
+- IAM, security and monitoring: Defender secure score and high-severity recommendations, Service Health advisories, Log Analytics workspace retention, diagnostic settings on Key Vaults, Storage accounts and NSGs, App Services without a managed identity.
+- Entra ID, as an optional pack behind `-IncludeEntra`: directory sync status and last sync age, the number of Global Administrators, guest users holding privileged roles.
+- PDF export, as a report builder option where LibreOffice is installed.
+
+### Phase 3
+
+- Architecture diagrams.
+
+### Parked
+
+These are not in the current design. Comparison mode is the strongest candidate for a later design, because consultants rerun health checks.
+
+- Comparison mode: what changed since the last health check.
+- E-mail delivery of the report.
+- Dark mode for the HTML report.
+- A scheduled run as an Azure Automation runbook.
+
+---
+
+## Contributing
+
+Pull requests are welcome. Use GitHub Issues for bugs and feature requests.
+
+Tests run with Pester 6 or later on Windows PowerShell 5.1 and PowerShell 7. The runner installs it if it is missing:
+
+```powershell
+./tests/Invoke-Tests.ps1
+```
+
+Text that a client reads, such as catalog entries and report wording, follows [Writing style for client-facing text](docs/writing-style.md).
+
+---
+
+## Author
+
+Joao Paulo Costa
+Blog: https://getpractical.co.uk
 LinkedIn: https://www.linkedin.com/in/jpsantoscosta
 
 ---
 
-## 📜 License
+## License
 
 This project is licensed under the MIT License.

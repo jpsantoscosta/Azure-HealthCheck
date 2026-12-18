@@ -1,6 +1,6 @@
 <#PSScriptInfo
 
-.VERSION 1.2.1
+.VERSION 1.3.0
 
 .PRERELEASESTRING
 
@@ -38,6 +38,7 @@
     v1.1.0 - Add checks: Defender for Cloud plan coverage (Standard vs Free), stopped VMs (OS-stopped but not deallocated -- still incurring compute charges), and resource tagging gaps (RGs and VMs with no tags, or missing required tags via -RequiredTags param)
     v1.2.0 - Security: public-facing resources (App Services, Storage Accounts, and SQL servers/Managed Instances with public network access enabled) and privileged identity (permanent Owner/Contributor role assignments for users and groups that should be managed via PIM)
     v1.2.1 - Fix resource lock detection, and errors and the subscriptions-with-issues count when the tenant has a single subscription
+    v1.3.0 - Superseded by the AzHealthCheck module. A lock on a subscription-level resource no longer marks every resource group as locked. Key Vault, web app, storage, network and lock checks now read what Azure returns and no longer flag protected or unsupported resources. VM and disk rows show the resource group name as the group was created, not in upper case.
 #>
 
 <#
@@ -92,12 +93,51 @@ param(
     [string[]]$RequiredTags = @()
 )
 
+Write-Warning 'This script is superseded by the AzHealthCheck module. Install it with: Install-Module AzHealthCheck'
+
 #=============================
 # Helper: logging
 #=============================
 function Write-Info {
     param([string]$Message)
     Write-Host "[INFO] $Message"
+}
+
+#=============================
+# Helper: expiry date of a Key Vault secret, certificate or key, in UTC
+#=============================
+function Get-KvObjectExpiryUtc {
+    param([object]$Item)
+    # The list cmdlets return the date in a top-level Expires property; older objects carried it under Attributes.
+    $exp = $Item.Expires
+    if (-not $exp -and $Item.Attributes) { $exp = $Item.Attributes.Expires }
+    if (-not $exp) { return $null }
+    if ($exp -is [System.DateTimeOffset]) { return $exp.UtcDateTime }
+    $exp = [datetime]$exp
+    if ($exp.Kind -eq [System.DateTimeKind]::Unspecified) { return [datetime]::SpecifyKind($exp, [System.DateTimeKind]::Utc) }
+    return $exp.ToUniversalTime()
+}
+
+#=============================
+# Helper: tag name lookup without regard to case
+#=============================
+function Test-TagName {
+    param([object]$Tags, [string]$Name)
+    # Azure tag names are case-insensitive; the Az tag collections compare keys with case.
+    if ($null -eq $Tags) { return $false }
+    foreach ($key in @($Tags.Keys)) { if ([string]$key -ieq $Name) { return $true } }
+    return $false
+}
+
+#=============================
+# Helper: resource group name as Get-AzResourceGroup gives it
+#=============================
+function Resolve-RgName {
+    param([hashtable]$Names, [object]$Name)
+    # Get-AzVM and Get-AzDisk give the group name in upper case. A PowerShell hashtable ignores case, so the
+    # lookup finds the name as the group was created. A name not in the table is returned as given.
+    if ($Name -and $Names -and $Names.ContainsKey([string]$Name)) { return $Names[[string]$Name] }
+    return $Name
 }
 
 #=============================
@@ -419,12 +459,25 @@ foreach ($sub in $subscriptions) {
     $rgList     = Get-AzResourceGroup
     $rgTotalSub = $rgList.Count
 
+    # Compute rows show the group name from this list (see Resolve-RgName).
+    $rgNames = @{}
+    foreach ($rgEntry in @($rgList)) { if ($rgEntry.ResourceGroupName) { $rgNames[[string]$rgEntry.ResourceGroupName] = [string]$rgEntry.ResourceGroupName } }
+
     $allLocks = @()
     try { $allLocks = Get-AzResourceLock -ErrorAction SilentlyContinue } catch { }
 
     foreach ($rg in $rgList) {
-        # A subscription-scope lock (no ResourceGroupName) protects every RG in the subscription
-        $locksForRg = $allLocks | Where-Object { $_.ResourceGroupName -eq $rg.ResourceGroupName -or -not $_.ResourceGroupName }
+        # A lock covers the RG when it sits on the RG itself or at subscription scope, read from the lock ID.
+        # A lock on a single resource inside the RG does not count, although it carries the RG's name.
+        $rgLockPattern = '^/subscriptions/[^/]+/resourceGroups/' + [regex]::Escape($rg.ResourceGroupName) + '/providers/Microsoft\.Authorization/locks/'
+        $locksForRg = @($allLocks | Where-Object {
+            $lockScopeId = $null
+            if ($_.PSObject.Properties.Name -contains 'LockId' -and $_.LockId) { $lockScopeId = [string]$_.LockId }
+            elseif ($_.PSObject.Properties.Name -contains 'ResourceId' -and $_.ResourceId) { $lockScopeId = [string]$_.ResourceId }
+            [bool]($lockScopeId -and (
+                ($lockScopeId -match '^/subscriptions/[^/]+/providers/Microsoft\.Authorization/locks/') -or
+                ($lockScopeId -match $rgLockPattern)))
+        })
 
         # Az.Resources returns the level under Properties.level
         $lockLevels = $locksForRg |
@@ -433,7 +486,8 @@ foreach ($sub in $subscriptions) {
             Where-Object { $_ } |
             Select-Object -Unique
 
-        $lockCount = ($lockLevels | Measure-Object).Count
+        # Every covering lock counts, including one whose level cannot be read.
+        $lockCount = $locksForRg.Count
         if (-not $lockLevels) { $lockLevels = 'None' }
 
         if ($lockCount -eq 0) {
@@ -451,7 +505,7 @@ foreach ($sub in $subscriptions) {
         $missingRgTags = @()
         if ($RequiredTags.Count -gt 0) {
             foreach ($tagName in $RequiredTags) {
-                if (-not $rg.Tags -or -not $rg.Tags.ContainsKey($tagName)) {
+                if (-not (Test-TagName -Tags $rg.Tags -Name $tagName)) {
                     $missingRgTags += $tagName
                 }
             }
@@ -520,7 +574,7 @@ foreach ($sub in $subscriptions) {
     Write-Info ("Fetching CPU metrics for {0} VM(s) (one API call per VM -- may take a moment)..." -f $vmList.Count)
     foreach ($vm in $vmList) {
         $vmName   = $vm.Name
-        $rgName   = $vm.ResourceGroupName
+        $rgName   = Resolve-RgName -Names $rgNames -Name $vm.ResourceGroupName
         $location = $vm.Location
 
         # Backup protection
@@ -545,7 +599,7 @@ foreach ($sub in $subscriptions) {
         $missingVmTags = @()
         if ($RequiredTags.Count -gt 0) {
             foreach ($tagName in $RequiredTags) {
-                if (-not $vm.Tags -or -not $vm.Tags.ContainsKey($tagName)) {
+                if (-not (Test-TagName -Tags $vm.Tags -Name $tagName)) {
                     $missingVmTags += $tagName
                 }
             }
@@ -692,7 +746,7 @@ foreach ($sub in $subscriptions) {
             $diskResults += [pscustomobject]@{
                 SubscriptionId   = $sid
                 SubscriptionName = $sname
-                ResourceGroup    = $disk.ResourceGroupName
+                ResourceGroup    = Resolve-RgName -Names $rgNames -Name $disk.ResourceGroupName
                 DiskName         = $disk.Name
                 Location         = $disk.Location
                 SkuName          = $disk.Sku.Name
@@ -705,8 +759,28 @@ foreach ($sub in $subscriptions) {
     # Compute - Unattached Public IPs
     #-------------------------
     $pips = Get-AzPublicIpAddress -ErrorAction SilentlyContinue
+
+    # A public IP used by a NAT gateway has no IpConfiguration; only the NAT gateway refers to it.
+    # If the NAT gateways cannot be read, no address is reported for this subscription.
+    $natPipIds = @{}
+    $natReadOk = $true
+    if (@($pips | Where-Object { $_ }).Count -gt 0) {
+        try {
+            foreach ($natGw in @(Get-AzNatGateway -ErrorAction Stop)) {
+                foreach ($ref in (@($natGw.PublicIpAddresses) + @($natGw.PublicIpAddressesV6))) {
+                    if ($ref -and $ref.Id) { $natPipIds[([string]$ref.Id).ToLowerInvariant()] = $true }
+                }
+            }
+        } catch {
+            $natReadOk = $false
+            Write-Warning "Could not read NAT gateways in subscription '$sname': $($_.Exception.Message)"
+        }
+    }
+    if (-not $natReadOk) { $pips = @() }
+
     foreach ($pip in $pips) {
-        if (-not $pip.IpConfiguration) {
+        $usedByNat = $pip.Id -and $natPipIds.ContainsKey(([string]$pip.Id).ToLowerInvariant())
+        if (-not $pip.IpConfiguration -and -not $usedByNat) {
             $pipResults += [pscustomobject]@{
                 SubscriptionId   = $sid
                 SubscriptionName = $sname
@@ -737,11 +811,16 @@ foreach ($sub in $subscriptions) {
         }
 
         $allowBlobPublic   = $false
-        $publicNetwork     = ''
+        $publicNetwork     = $null
+        $defaultAction     = ''
         $softDeleteState   = 'Unknown'
         $riskCategory      = 'None'
 
-        try { $publicNetwork = $st.NetworkRuleSet.DefaultAction } catch { }
+        # Public network access and the firewall default action are separate settings. An unset
+        # public network access means Enabled.
+        try { $publicNetwork = $st.PublicNetworkAccess } catch { }
+        if (-not $publicNetwork) { $publicNetwork = 'Enabled (default)' }
+        try { $defaultAction = [string]$st.NetworkRuleSet.DefaultAction } catch { }
         try { $allowBlobPublic = $st.AllowBlobPublicAccess } catch { }
 
         try {
@@ -777,7 +856,8 @@ foreach ($sub in $subscriptions) {
             MinimumTlsVersion     = $friendlyTls
             AllowBlobPublicAccess = $allowBlobPublic
             SoftDeleteEnabled     = $softDeleteState
-            PublicNetworkAccess   = $publicNetwork
+            PublicNetworkAccess   = [string]$publicNetwork
+            DefaultAction         = $defaultAction
             RiskCategory          = $riskCategory
             RawTls                = $rawTls
         }
@@ -787,23 +867,37 @@ foreach ($sub in $subscriptions) {
     # Key Vault - config & expiring objects
     #-------------------------
     $kvList = Get-AzKeyVault -ErrorAction SilentlyContinue
-    $now    = Get-Date
+    $now    = (Get-Date).ToUniversalTime()
     $limit  = $now.AddDays(90)
 
     foreach ($kv in $kvList) {
-        $softDelete = $false
-        $purgeProt  = $false
-
-        if ($kv.PSObject.Properties.Name -contains 'EnableSoftDelete') {
-            $softDelete = [bool]$kv.EnableSoftDelete
-        } elseif ($kv.PSObject.Properties.Name -contains 'SoftDeleteEnabled') {
-            $softDelete = [bool]$kv.SoftDeleteEnabled
+        # The vault list returns summary items without the protection flags, so read each vault itself.
+        # If that read fails, the flags are reported as Unknown, never as disabled.
+        $kvDetail = $null
+        try {
+            $kvDetail = Get-AzKeyVault -VaultName $kv.VaultName -ResourceGroupName $kv.ResourceGroupName -ErrorAction Stop
+        } catch {
+            Write-Warning "Could not read Key Vault '$($kv.VaultName)': $($_.Exception.Message)"
         }
 
-        if ($kv.PSObject.Properties.Name -contains 'EnablePurgeProtection') {
-            $purgeProt = [bool]$kv.EnablePurgeProtection
-        } elseif ($kv.PSObject.Properties.Name -contains 'PurgeProtectionEnabled') {
-            $purgeProt = [bool]$kv.PurgeProtectionEnabled
+        $softDelete = 'Unknown'
+        $purgeProt  = 'Unknown'
+
+        if ($kvDetail) {
+            $softDelete = $false
+            $purgeProt  = $false
+
+            if ($kvDetail.PSObject.Properties.Name -contains 'EnableSoftDelete') {
+                $softDelete = [bool]$kvDetail.EnableSoftDelete
+            } elseif ($kvDetail.PSObject.Properties.Name -contains 'SoftDeleteEnabled') {
+                $softDelete = [bool]$kvDetail.SoftDeleteEnabled
+            }
+
+            if ($kvDetail.PSObject.Properties.Name -contains 'EnablePurgeProtection') {
+                $purgeProt = [bool]$kvDetail.EnablePurgeProtection
+            } elseif ($kvDetail.PSObject.Properties.Name -contains 'PurgeProtectionEnabled') {
+                $purgeProt = [bool]$kvDetail.PurgeProtectionEnabled
+            }
         }
 
         $kvResults += [pscustomobject]@{
@@ -818,7 +912,7 @@ foreach ($sub in $subscriptions) {
 
         try { $secrets = Get-AzKeyVaultSecret -VaultName $kv.VaultName -ErrorAction Stop } catch { $secrets = @() }
         foreach ($sec in $secrets) {
-            $exp = $sec.Attributes.Expires
+            $exp = Get-KvObjectExpiryUtc -Item $sec
             if ($exp -and $exp -gt $now -and $exp -le $limit) {
                 $days = [math]::Round(($exp - $now).TotalDays)
                 $kvExpiryResults += [pscustomobject]@{
@@ -836,7 +930,7 @@ foreach ($sub in $subscriptions) {
 
         try { $certs = Get-AzKeyVaultCertificate -VaultName $kv.VaultName -ErrorAction Stop } catch { $certs = @() }
         foreach ($cert in $certs) {
-            $exp = $cert.Attributes.Expires
+            $exp = Get-KvObjectExpiryUtc -Item $cert
             if ($exp -and $exp -gt $now -and $exp -le $limit) {
                 $days = [math]::Round(($exp - $now).TotalDays)
                 $kvExpiryResults += [pscustomobject]@{
@@ -854,7 +948,7 @@ foreach ($sub in $subscriptions) {
 
         try { $keys = Get-AzKeyVaultKey -VaultName $kv.VaultName -ErrorAction Stop } catch { $keys = @() }
         foreach ($key in $keys) {
-            $exp = $key.Attributes.Expires
+            $exp = Get-KvObjectExpiryUtc -Item $key
             if ($exp -and $exp -gt $now -and $exp -le $limit) {
                 $days = [math]::Round(($exp - $now).TotalDays)
                 $kvExpiryResults += [pscustomobject]@{
@@ -874,9 +968,20 @@ foreach ($sub in $subscriptions) {
     #-------------------------
     # Network - NSG coverage & exposed ports
     #-------------------------
-    $vNets = Get-AzVirtualNetwork -ErrorAction SilentlyContinue
+    # Azure does not support a network security group on these subnets, so they are not checked.
+    $nsgUnsupportedSubnets = @('GatewaySubnet', 'AzureFirewallSubnet', 'AzureFirewallManagementSubnet', 'RouteServerSubnet')
+    # Subnet ID (lower case) -> whether it has a network security group, for the NIC check below.
+    $subnetHasNsg = @{}
+    $vNets = @()
+    $vnetReadOk = $true
+    try { $vNets = @(Get-AzVirtualNetwork -ErrorAction Stop) } catch {
+        $vnetReadOk = $false
+        Write-Warning "Could not read virtual networks in subscription '$sname': $($_.Exception.Message)"
+    }
     foreach ($vnet in $vNets) {
         foreach ($subnet in $vnet.Subnets) {
+            if ($subnet.Id) { $subnetHasNsg[([string]$subnet.Id).ToLowerInvariant()] = [bool]$subnet.NetworkSecurityGroup }
+            if ($subnet.Name -in $nsgUnsupportedSubnets) { continue }
             if (-not $subnet.NetworkSecurityGroup) {
                 $nsgSubnetsMissing += [pscustomobject]@{
                     SubscriptionId   = $sid
@@ -891,14 +996,26 @@ foreach ($sub in $subscriptions) {
 
     $nics = Get-AzNetworkInterface -ErrorAction SilentlyContinue
     foreach ($nic in $nics) {
-        if (-not $nic.NetworkSecurityGroup) {
-            $nsgNicsMissing += [pscustomobject]@{
-                SubscriptionId   = $sid
-                SubscriptionName = $sname
-                ResourceGroup    = $nic.ResourceGroupName
-                NicName          = $nic.Name
-                Location         = $nic.Location
-            }
+        # A private endpoint NIC takes no network security group of its own, so it is skipped.
+        if ($nic.PrivateEndpoint) { continue }
+        if ($nic.NetworkSecurityGroup) { continue }
+
+        # Without a group of its own, the NIC is a finding only when its subnet has none either.
+        $nicSubnetIds = @($nic.IpConfigurations | ForEach-Object { if ($_ -and $_.Subnet -and $_.Subnet.Id) { ([string]$_.Subnet.Id).ToLowerInvariant() } } | Select-Object -Unique)
+        $unknownSubnets = @($nicSubnetIds | Where-Object { -not $subnetHasNsg.ContainsKey($_) })
+        if ($unknownSubnets.Count -gt 0) {
+            if ($vnetReadOk) { Write-Warning "Could not read the subnet of network interface '$($nic.Name)' in subscription '$sname'." }
+            continue
+        }
+        $subnetsWithoutNsg = @($nicSubnetIds | Where-Object { -not $subnetHasNsg[$_] })
+        if ($nicSubnetIds.Count -gt 0 -and $subnetsWithoutNsg.Count -eq 0) { continue }
+
+        $nsgNicsMissing += [pscustomobject]@{
+            SubscriptionId   = $sid
+            SubscriptionName = $sname
+            ResourceGroup    = $nic.ResourceGroupName
+            NicName          = $nic.Name
+            Location         = $nic.Location
         }
     }
 
@@ -1087,10 +1204,34 @@ foreach ($sub in $subscriptions) {
     #-------------------------
     $webApps = @()
     try { $webApps = Get-AzWebApp -ErrorAction SilentlyContinue } catch { $webApps = @() }
+    $webApps = @($webApps | Where-Object { $_ })
 
-    foreach ($app in @($webApps)) {
-        $pna = $null
-        try { $pna = $app.PublicNetworkAccess } catch { }
+    # Get-AzWebApp does not return the app's public network access, so read it from the site
+    # resource (properties.publicNetworkAccess). If that read fails, no app is reported for this subscription.
+    $siteAccess     = @{}
+    $siteAccessRead = $true
+    if ($webApps.Count -gt 0) {
+        try {
+            foreach ($site in @(Get-AzResource -ResourceType 'Microsoft.Web/sites' -ExpandProperties -ErrorAction Stop)) {
+                if ($site -and $site.ResourceId) {
+                    $siteAccess[([string]$site.ResourceId).ToLowerInvariant()] = $site.Properties.publicNetworkAccess
+                }
+            }
+        } catch {
+            $siteAccessRead = $false
+            Write-Warning "Could not read App Service network access in subscription '$sname': $($_.Exception.Message)"
+        }
+    }
+    if (-not $siteAccessRead) { $webApps = @() }
+
+    foreach ($app in $webApps) {
+        # An app with no site resource has an unread setting: it is not reported.
+        $appKey = ([string]$app.Id).ToLowerInvariant()
+        if (-not $app.Id -or -not $siteAccess.ContainsKey($appKey)) {
+            Write-Warning "Could not read the network access of App Service '$($app.Name)' in subscription '$sname'."
+            continue
+        }
+        $pna = $siteAccess[$appKey]
 
         # Flag if NOT explicitly disabled (default = publicly accessible)
         if ($pna -ne 'Disabled') {
@@ -1323,7 +1464,7 @@ $totalTaggingGaps   = ($taggingGapResults | Measure-Object).Count
 $totalPublicAppServices = ($publicAppServiceResults | Measure-Object).Count
 $totalPublicSql         = ($publicSqlResults        | Measure-Object).Count
 $totalPublicFacing      = $totalPublicAppServices + $totalPublicSql +
-                          ($storageResults | Where-Object { $_.PublicNetworkAccess -eq 'Allow' } | Measure-Object).Count
+                          ($storageResults | Where-Object { $_.PublicNetworkAccess -ne 'Disabled' -and $_.DefaultAction -eq 'Allow' } | Measure-Object).Count
 $totalPrivIdentity      = ($privIdentityResults | Measure-Object).Count
 
 $securityMetrics = @(
@@ -1927,7 +2068,7 @@ foreach ($sub in $subscriptions) {
     $taggingGapSub    = $taggingGapResults      | Where-Object { $_.SubscriptionId -eq $sid }
     $publicAppSub     = $publicAppServiceResults | Where-Object { $_.SubscriptionId -eq $sid }
     $publicSqlSub     = $publicSqlResults        | Where-Object { $_.SubscriptionId -eq $sid }
-    $publicStorageSub = $storageResults          | Where-Object { $_.SubscriptionId -eq $sid -and $_.PublicNetworkAccess -eq 'Allow' }
+    $publicStorageSub = $storageResults          | Where-Object { $_.SubscriptionId -eq $sid -and $_.PublicNetworkAccess -ne 'Disabled' -and $_.DefaultAction -eq 'Allow' }
     $privIdentitySub2 = $privIdentityResults     | Where-Object { $_.SubscriptionId -eq $sid }
 
     $stats         = $subStats | Where-Object { $_.Id -eq $sid }
@@ -1946,7 +2087,7 @@ foreach ($sub in $subscriptions) {
 
     $storageSubDisplay = $storageSub | Select-Object `
         SubscriptionId, SubscriptionName, ResourceGroup, StorageAccountName, Location, Kind, Replication, `
-        MinimumTlsVersion, AllowBlobPublicAccess, SoftDeleteEnabled, PublicNetworkAccess, RiskCategory
+        MinimumTlsVersion, AllowBlobPublicAccess, SoftDeleteEnabled, PublicNetworkAccess, DefaultAction, RiskCategory
 
     $kvSubDisplay = $kvSub | Select-Object `
         SubscriptionId, SubscriptionName, ResourceGroup, VaultName, Location, SoftDelete, PurgeProtection
@@ -1969,7 +2110,7 @@ foreach ($sub in $subscriptions) {
 
     $publicAppSubDisplay     = $publicAppSub     | Select-Object SubscriptionId, SubscriptionName, ResourceGroup, AppServiceName, Location, Kind, PublicNetworkAccess
     $publicSqlSubDisplay     = $publicSqlSub     | Select-Object SubscriptionId, SubscriptionName, ResourceGroup, ResourceType, Name, Location, PublicNetworkAccess
-    $publicStorageSubDisplay = $publicStorageSub | Select-Object SubscriptionId, SubscriptionName, ResourceGroup, StorageAccountName, Location, Kind, PublicNetworkAccess
+    $publicStorageSubDisplay = $publicStorageSub | Select-Object SubscriptionId, SubscriptionName, ResourceGroup, StorageAccountName, Location, Kind, PublicNetworkAccess, DefaultAction
     $privIdentitySubDisplay  = $privIdentitySub2 | Select-Object SubscriptionId, SubscriptionName, PrincipalName, PrincipalType, PrincipalId, Role, Scope
 
     $sidSafe = SafeHtmlId -Id $sid
@@ -2016,7 +2157,7 @@ foreach ($sub in $subscriptions) {
     $publicSqlNote = "Note: SQL logical servers where publicNetworkAccess is not Disabled, and Managed Instances where publicDataEndpointEnabled is true, are listed here."
     $publicSqlHtml = $publicSqlHtml + (New-NoteHtml -Text $publicSqlNote)
 
-    $publicStorageNote = "Note: Storage Accounts where the network firewall default action is 'Allow' (no IP or VNet rules applied) are listed here. This is separate from blob-level public access."
+    $publicStorageNote = "Note: Storage Accounts where public network access is not 'Disabled' and the network firewall default action is 'Allow' (no IP or VNet rules applied) are listed here. This is separate from blob-level public access."
     $publicStorageHtml = $publicStorageHtml + (New-NoteHtml -Text $publicStorageNote)
 
     $privIdentityNote = "Note: Only permanent direct role assignments for users and groups are returned here. PIM-eligible (not yet activated) assignments do not appear as permanent assignments and are not listed. Service principals and managed identities are excluded."
