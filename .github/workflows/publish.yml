@@ -17,17 +17,19 @@ jobs:
       fail-fast: false
       matrix:
         shell: [powershell, pwsh]   # Windows PowerShell 5.1 and PowerShell 7
+    # A step's shell cannot read the matrix, but the job default can.
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Install Pester 6
-        shell: ${{ matrix.shell }}
         run: |
           Install-Module Pester -MinimumVersion 6.0.0 -Force -Scope CurrentUser -SkipPublisherCheck
 
       - name: Run Pester tests
-        shell: ${{ matrix.shell }}
         run: |
           Import-Module Pester -MinimumVersion 6.0.0
           & ./tests/Invoke-Tests.ps1
