@@ -9,13 +9,12 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
-from .facts import SEVERITY_ORDER, consultant_check, fingerprint
+from .facts import SEVERITY_ORDER, consultant_check, fingerprint, one_line, unassessed
 from .model import Catalog, Check, Evidence, InputError, check_versions, load_findings
 from .yamlpatch import CannotPatch, Patch
 
 _GONE = "# Gone: not in the evidence collected on {}."
 _GONE_LINE = re.compile(r"# Gone: not in the evidence collected on \d{4}-\d{2}-\d{2}\.")
-_RAN = ("Fail", "Pass", "NotApplicable")
 
 _NEW_FILE = """\
 # Findings for the health check report. Fill in the empty wording.
@@ -49,26 +48,19 @@ class DraftResult:
     questions_reopened: int  # earlier questions that apply again
 
 
-def _clean(text: str, limit: int = 500) -> str:
-    """Text from outside as one printable line, without the dashes that the report may not use."""
-    text = " ".join(text.replace("\u2013", "-").replace("\u2014", "-").split())
-    text = "".join(c for c in text if c.isprintable())
-    return text if len(text) <= limit else text[:limit - 3] + "..."
-
-
 def _catalog_comment(entry) -> list[str]:
     parts = (f"{entry.id}: {entry.title}", f"Criterion: {entry.criterion}",
              f"Recommendation: {entry.recommendation}")
     return [f"# {line}" for part in parts
-            for line in textwrap.wrap(_clean(part, 2000), 96, break_on_hyphens=False)]
+            for line in textwrap.wrap(one_line(part, 2000), 96, break_on_hyphens=False)]
 
 
 def _scope_question(written: str, where: str, ids: list[str], reasons: list[str]) -> dict:
     checks = f"check {ids[0]}" if len(ids) == 1 else f"checks {', '.join(ids)}"
     return {
-        "question": _clean(f"Could not read {written} in {where}. What would the {checks} find there?"),
-        "how": _clean("Collect the evidence again once it can be read. "
-                      f"The reason given was: {' '.join(reasons)}", 600),
+        "question": one_line(f"Could not read {written} in {where}. What would the {checks} find there?"),
+        "how": one_line("Collect the evidence again once it can be read. "
+                        f"The reason given was: {' '.join(reasons)}", 600),
         "related": ids[0],
     }
 
@@ -98,8 +90,8 @@ def _unread_scopes(evidence: Evidence, catalog: Catalog) -> dict[str, tuple]:
 
 def _unchecked_question(id: str, title: str, state: str = "true") -> dict:
     return {
-        "question": _clean(f"Is the finding {id}, {title}, still {state}? "
-                           "This collection could not check it in full."),
+        "question": one_line(f"Is the finding {id}, {title}, still {state}? "
+                             "This collection could not check it in full."),
         "how": "Collect the evidence again with read access to everything the check needs, "
                "or confirm the setting in the Azure portal.",
         "related": id,
@@ -135,8 +127,7 @@ class _Update:
         entry = self.patch.data[block][id]
         basis = entry.get("basis")
         rows = len(check.rows) if check else 0
-        unknown = check is None or check.status not in _RAN or (not rows and bool(check.not_assessed))
-        if unknown:
+        if unassessed(check):
             # Not run is not the same as fixed: the finding stays, to be looked at.
             key = f"unchecked:{id}"
             if basis and not basis["rows"]:  # gone before: it stays out, but someone should know

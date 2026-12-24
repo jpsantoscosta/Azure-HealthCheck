@@ -12,6 +12,7 @@ NOT_RECORDED = "Not recorded"
 NOT_CHECKED = "Not checked"
 SEVERITY_ORDER = ("Red", "Amber", "Green")
 HOT_GROUP_MINIMUM = 3
+_RAN = ("Fail", "Pass", "NotApplicable")
 
 REGIONS = {
     "australiacentral": "Australia Central", "australiacentral2": "Australia Central 2",
@@ -81,6 +82,18 @@ class RecoveryRow:
     copies: str
     soft_delete: str
     lock: str  # "Yes", "No" or "Not checked"
+
+
+def one_line(text: str, limit: int = 500) -> str:
+    """Text from outside as one printable line, without the dashes that the report may not use."""
+    text = " ".join(text.replace("\u2013", "-").replace("\u2014", "-").split())
+    text = "".join(c for c in text if c.isprintable())
+    return text if len(text) <= limit else text[:limit - 3] + "..."
+
+
+def unassessed(check: Check | None) -> bool:
+    """Whether what a check found is not known: it did not run, or it found nothing and did not read all."""
+    return check is None or check.status not in _RAN or (not check.rows and bool(check.not_assessed))
 
 
 def _count(number: int, unit) -> str:
@@ -171,23 +184,41 @@ def matching_rows(risk: AcceptedRisk, check: Check) -> list[Row]:
     else:
         rows = [r for r in check.rows if wanted in _row_names(check.id, r)]
         if len(rows) > 1:
-            raise InputError(f"the exception for {risk.resource!r} matches {len(rows)} rows. Write the full "
-                             "resource ID instead, which accepts every row of that resource.")
+            matches = f"the exception for {risk.resource!r} matches {len(rows)} rows"
+            if not any(r.resource_id for r in rows):
+                raise InputError(f"{matches} that have no resource ID. These rows cannot be told apart by name, "
+                                 "so the exception cannot be recorded for only one of them.")
+            raise InputError(f"{matches}. Write the full resource ID instead, which accepts every row of that "
+                             "resource.")
     if not rows:
         raise InputError(f"the exception for {risk.resource!r} matches nothing in the evidence of this "
                          "finding. Correct the name or remove the exception.")
     return rows
 
 
+def acceptance(finding: Finding, check: Check) -> tuple[list[tuple[AcceptedRisk, Row]], list[str]]:
+    """Each accepted row with its exception, and everything that is wrong with the exceptions."""
+    found: dict[int, tuple[AcceptedRisk, Row]] = {}
+    problems = []
+    for risk in finding.exceptions:
+        try:
+            rows = matching_rows(risk, check)
+        except InputError as e:
+            problems.append(str(e))
+            continue
+        if any(id(row) in found for row in rows):
+            problems.append(f"{risk.resource!r} is accepted twice. Remove one of the exceptions.")
+        for row in rows:
+            found.setdefault(id(row), (risk, row))
+    return list(found.values()), problems
+
+
 def accepted_rows(finding: Finding, check: Check) -> list[tuple[AcceptedRisk, Row]]:
     """Each accepted row with its exception. Raises InputError for an exception that cannot be used."""
-    found: dict[int, tuple[AcceptedRisk, Row]] = {}
-    for risk in finding.exceptions:
-        for row in matching_rows(risk, check):
-            if id(row) in found:
-                raise InputError(f"{risk.resource!r} is accepted twice. Remove one of the exceptions.")
-            found[id(row)] = (risk, row)
-    return list(found.values())
+    found, problems = acceptance(finding, check)
+    if problems:
+        raise InputError(problems[0])
+    return found
 
 
 def fingerprint(rows: list[Row]) -> str:

@@ -1,11 +1,10 @@
 """The rules that stop a report from being built, and the ones that only warn."""
-import builtins
 import difflib
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 
-from .draft import _clean
-from .facts import REGIONS, consultant_check, fingerprint, matching_rows
+from .facts import REGIONS, acceptance, consultant_check, fingerprint, one_line, unassessed
 from .model import (Brand, Catalog, Check, Engagement, Evidence, Findings, InputError, check_versions)
 
 # The words that docs/writing-style.md says to avoid. A test compares this with the document.
@@ -21,7 +20,10 @@ AVOID = (
 # Where a message comes in the list.
 _INPUTS, _ENGAGEMENT, _SUMMARY, _FINDING, _ACTION, _QUESTION, _BRAND = range(7)
 
-_ID = re.compile(r"(?<![\w.-])(?:GOV|CMP|STG|NET|BCR|SEC|ENT|CON)-\d+(?!\w)", re.I)
+_ID = re.compile(r"(?<![\w.])(?:GOV|CMP|STG|NET|BCR|SEC|ENT|CON)-\d+(?!\w)", re.I)
+# Names of things that hold a word to avoid.
+_TERMS = re.compile(r"(?i:\bhighly[ -]available\b|\bcloud security posture management\b)"
+                    r"|\bEnhanced (?i:(?:backup )?policy)\b")
 _ADDRESS = re.compile(r"https?://\S+|www\.\S+|\S+@\S+")
 _WORD = re.compile(r"[^\W_](?:[\w-]*[^\W_])?")
 _DASHES = ("\u2013", "\u2014")
@@ -30,10 +32,12 @@ _DASHES = ("\u2013", "\u2014")
 _NAME_PARTS = frozenset("rg st kv vm vnet snet nsg pip nic agw afw lb rsv aks acr asp apim appi func sqldb law "
                         "prod prd uat tst uks ukw weu neu eus".split())
 _PHRASE_PARTS = frozenset("to and or of in on non pre level based wide side only specific like type backed scale "
-                          "style managed enabled facing hosted attached related ready series size scoped".split())
+                          "style managed enabled facing hosted attached related ready series size scoped "
+                          "single multi per cross inter intra by".split())
 _PRODUCTS = frozenset("tls tlsv ssl sslv sha aes rsa md utf ipv ikev ntlmv smbv oauth http https iso soc nist pci "
                       "dss win windows sql server microsoft office gen cve kb net dotnet java python node php "
-                      "ubuntu rhel centos debian powershell log az fido ws postgresql mysql vpngw ergw cis des rc fy".split())
+                      "ubuntu rhel centos debian powershell log az fido ws postgresql mysql vpngw ergw cis des rc fy "
+                      "smb tier".split())
 _SKU = re.compile(r"(?:(?:Standard|Premium|Basic)_\w+|(?:A|B|D|DS|E|F|G|H|L|M|N|NC|ND|NV|P|S|I|Y|EP|DC|EC|FX|HB|HC)"
                   r"\d+[a-z]*(?:-\d+[a-z]*)?(?:_v\d+)?)")
 _NUMBERED = re.compile(r"([A-Za-z]{2,})(\d+)[A-Za-z]*")
@@ -79,6 +83,15 @@ class _Messages:
         return sorted(self.found, key=self.found.get)
 
 
+def _moment(text: str) -> datetime | None:
+    """A time as a moment, so that two ways of writing it compare as equal. UTC when no zone is given."""
+    try:
+        found = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return found if found.tzinfo else found.replace(tzinfo=timezone.utc)
+
+
 def _strings(value):
     if isinstance(value, str):
         yield value
@@ -91,7 +104,7 @@ def _strings(value):
 
 
 def _evidence_names(evidence: Evidence) -> set[str]:
-    """Every piece of text in the evidence, and each part of each resource ID."""
+    """Every piece of text in the evidence that can be a name, and each part of each resource ID."""
     found = set(_strings(evidence.run))
     for check in evidence.checks.values():
         for row in check.rows:
@@ -99,8 +112,9 @@ def _evidence_names(evidence: Evidence) -> set[str]:
             found.update((row.resource_id or "").split("/"))
         for gap in check.not_assessed:
             # Azure's reason is quoted in the question that draft writes, cleaned as draft cleans it.
-            found.update((gap["scope"], gap["reason"], _clean(gap["reason"], 600)))
-    return {name.strip() for name in found if name.strip()}
+            found.update((gap["scope"], gap["reason"], one_line(gap["reason"], 600)))
+    # A dash or other punctuation on its own is not a name.
+    return {name.strip() for name in found if any(c.isalnum() for c in name)}
 
 
 def _engagement_texts(e: Engagement) -> list[_Text]:
@@ -143,11 +157,12 @@ def _looks_like_name(word: str, near: list[str]) -> bool:
     for part in parts:
         numbered = _NUMBERED.fullmatch(part)
         if numbered and part.lower() not in REGIONS:
-            # A number that starts with 0 is a counter in a name, also after a product word: sql01.
+            # A number such as 01 is a counter in a name, also after a product word: sql01.
             letters, digits = numbered[1], numbered[2]
             # Dv2, GPv2 and StorageV2 are versions. Names of resources are rarely written with capitals.
             version = len(digits) == 1 and letters[-1] in "vV" and letters != letters.lower()
-            if digits.startswith("0") or not (version or letters.lower() in _PRODUCTS):
+            # A single 0 is not a counter: tier0.
+            if re.match(r"0\d", digits) or not (version or letters.lower() in _PRODUCTS):
                 return True
     if len(parts) == 1:
         return False
@@ -186,6 +201,10 @@ class _Validation:
             # Rank before the catalog: nothing else matters if this is another client's file.
             self.errors.add(_INPUTS, "", f"Findings file: it was written for tenant {theirs}, and the "
                             f"evidence is from tenant {ours}. Use the evidence and findings of one client.")
+        ours, theirs = self.evidence.run["startedUtc"], self.findings.evidence_started_utc
+        if self.same_tenant and _moment(ours) != _moment(theirs):
+            self.errors.add(_INPUTS, "started", f"Findings file: evidence.startedUtc is {theirs}, and the evidence "
+                            f"was collected at {ours}. Run draft again.")
         if self.engagement.document.status == "Final" and not (self.findings.reviewed_by or "").strip():
             self.errors.add(_ENGAGEMENT, "", "Findings file: reviewedBy is empty and document.status is Final. "
                             "Write who reviewed the report, or set the status to Draft.")
@@ -213,6 +232,9 @@ class _Validation:
 
     def reference(self, rank: int, key: str, where: str, id: str) -> None:
         """A priority or an action names a finding, which must be in the report."""
+        if not id.strip():
+            self.errors.add(rank, key, f"{where}: there is an empty entry in its list of IDs. Remove it.")
+            return
         if id not in self.ids:
             problem = "is not a check or a finding. Correct the ID or remove it."
         elif id in self.excluded:
@@ -280,27 +302,21 @@ class _Validation:
             self.run_draft(id, "the wording was written for different evidence (basis does not match)")
 
     def exceptions(self, id: str, finding, check: Check) -> None:
-        accepted = set()
         for risk in finding.exceptions:
             if risk.review_date < self.engagement.document.date:
                 self.errors.add(_FINDING, id, f"{id}: the review date {risk.review_date} of the exception for "
                                 f"{risk.resource!r} is before the document date. Review it again or remove it.")
-            try:
-                rows = set(map(builtins.id, matching_rows(risk, check)))
-            except InputError as e:
-                self.errors.add(_FINDING, id, f"{id}: {e}")
-                continue
-            if rows & accepted:
-                self.errors.add(_FINDING, id, f"{id}: {risk.resource!r} is accepted twice. "
-                                "Remove one of the exceptions.")
-            accepted |= rows
+        for problem in acceptance(finding, check)[1]:
+            self.errors.add(_FINDING, id, f"{id}: {problem}")
 
     # Consultant findings
 
     def consultant_findings(self) -> None:
         for id, finding in self.findings.consultant_findings.items():
             query, check, problem = finding.query, None, ""
-            if query and self.same_tenant:
+            # A check that the evidence lacks was not run, which is not a mistake in the query.
+            missing = bool(query) and query.source in self.catalog.entries and query.source not in self.evidence.checks
+            if query and self.same_tenant and not missing:
                 try:
                     check = consultant_check(id, finding, self.evidence)
                 except InputError as e:
@@ -326,9 +342,18 @@ class _Validation:
                 self.errors.add(_FINDING, id, f"{id}: {problem} Correct the query.")
             elif check:
                 self.query(id, finding, check)
+            elif missing and self.same_tenant:
+                self.unread(id, f"{query.source} is not in the evidence file")
+
+    def unread(self, id: str, problem: str) -> None:
+        self.errors.add(_FINDING, id, f"{id}: {problem}, so what its query picks is not known. Set include: false "
+                        "and keep an open question, or collect the evidence again.")
 
     def query(self, id: str, finding, check: Check) -> None:
         source = self.evidence.checks[finding.query.source]
+        if unassessed(check):
+            self.unread(id, f"{source.id} could not be assessed in full")
+            return
         if source.rows:
             known = {name for row in source.rows for name in row.values}
             unknown = [c for c in finding.query.columns if c not in known]
@@ -342,8 +367,8 @@ class _Validation:
             self.run_draft(id, "draft has not yet counted what its query picks")
             return
         self.basis(id, finding, check)
-        if not check.rows or check.status != "Fail":
-            self.errors.add(_FINDING, id, f"{id}: its query picks no rows that were assessed, so there is nothing "
+        if not check.rows:
+            self.errors.add(_FINDING, id, f"{id}: its query picks no rows, so there is nothing "
                             "to report. Correct evidence.where or set include: false.")
 
     # Action plan and open questions
@@ -355,6 +380,10 @@ class _Validation:
             self.wording(_ACTION, key, where, [action.action])
             for id in action.findings:
                 self.reference(_ACTION, key, where, id)
+                if id.strip() and action.findings.count(id) > 1:
+                    self.errors.add(_ACTION, key, f"{where}: it names {id} twice. Remove one.")
+            if not action.findings:
+                self.warnings.add(_ACTION, key, f"{where}: it names no finding. Check that this is what you mean.")
             for other in action.after:
                 if other > len(plan):
                     problem = f"there is no step {other}"
@@ -393,11 +422,11 @@ class _Validation:
                   if not any(d in n for d in _DASHES)}
         longest = sorted((n for n in names | others if len(n) > 3 or any(d in n for d in _DASHES)),
                          key=len, reverse=True)
-        quoted = re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, longest)) or '(?!)'})(?!\w)", re.I)
+        quoted = re.compile(rf"(?<![\w-])(?:{'|'.join(map(re.escape, longest)) or '(?!)'})(?![\w-])", re.I)
         # A finding that is left out is not printed. Only its IDs are still looked at.
         for id in self.excluded:
             finding = self.findings.findings.get(id) or self.findings.consultant_findings[id]
-            for value in (*finding.observation, *finding.recommendation):
+            for value in _strings(asdict(finding)):  # every text field, and evidence.from
                 self.unknown_ids(_Text(_FINDING, id, id, value), in_evidence)
         for text in self.texts:
             self.unknown_ids(text, in_evidence)
@@ -405,7 +434,8 @@ class _Validation:
             if any(dash in own for dash in _DASHES):
                 self.errors.add(text.rank, text.key, f"{text.where}: there is a long dash. Use a comma, "
                                 "a full stop or the word 'to'.")
-            avoided = sorted({m.group().lower() for m in _AVOIDED.finditer(own)}) if text.wording else []
+            prose = _TERMS.sub(" ", own) if text.wording else ""
+            avoided = sorted({m.group().lower() for m in _AVOIDED.finditer(prose)})
             if avoided:
                 self.warnings.add(text.rank, text.key, f"{text.where}: the writing style avoids "
                                   f"{', '.join(map(repr, avoided))}. Say it another way.")
@@ -416,8 +446,14 @@ class _Validation:
                                           "name and is not in the evidence. Check the spelling.")
 
     def unknown_ids(self, text: _Text, known: set[str]) -> None:
-        for id in _ID.findall(_ADDRESS.sub(" ", text.value)):
-            if id.upper() not in self.ids and id.lower() not in known:
+        value = _ADDRESS.sub(" ", text.value)
+        names = [word.span() for word in _WORD.finditer(value) if word.group().lower() in known]
+        for match in _ID.finditer(value):
+            id, start = match.group(), match.start()
+            # After a hyphen, small letters are the end of a resource name (rg-sec-042), capitals are an ID.
+            if value[start - 1:start] == "-" and not id[:3].isupper():
+                continue
+            if id.upper() not in self.ids and not any(a <= start and match.end() <= b for a, b in names):
                 self.errors.add(text.rank, text.key, f"{text.where}: {id} is not a check or a finding. "
                                 "Correct the ID or remove it.")
 
@@ -435,7 +471,7 @@ class _Validation:
             if status == "NotAssessed" or gaps:
                 reasons = [f"{g['scope']} in {names.get(g['subscriptionId'].lower()) or 'the tenant'}: {g['reason']}"
                            for g in gaps]
-                reason = _clean("; ".join(dict.fromkeys(reasons)), 300) or (
+                reason = one_line("; ".join(dict.fromkeys(reasons)), 300) or (
                     "No reason is given." if check else "The check is not in the evidence file.")
                 state = "was not assessed" if status == "NotAssessed" else "was assessed only in part"
                 self.warnings.add(_FINDING, id, f"{id} {state}. {reason}")
