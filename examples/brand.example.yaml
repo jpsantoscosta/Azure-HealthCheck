@@ -1,0 +1,31 @@
+# The look of your company's reports, for the report builder.
+# Copy this file to a folder outside the repository, name it brand.yaml and use it
+# for every client. Every field is optional. Type each value between the quotes.
+# A relative path starts from the folder that holds this file.
+
+# A Word document or template (.docx or .dotx) in your company's look.
+template: ""
+
+# PNG or JPEG.
+logo: ""
+
+# Colours are six hexadecimal digits, for example "1F3A5F". The default accent is
+# 1F3A5F. accentText is the colour of text written on the accent colour.
+accent: ""
+accentText: ""
+
+# Your names and colours for the three severities. findings.yaml always uses
+# Red, Amber and Green.
+severity:
+  Red:
+    label: ""
+    # Default: B3261E
+    colour: ""
+  Amber:
+    label: ""
+    # Default: F2B233
+    colour: ""
+  Green:
+    label: ""
+    # Default: 3F7D4E
+    colour: ""

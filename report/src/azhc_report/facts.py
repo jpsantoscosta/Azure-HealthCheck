@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 
-from .model import PRESENTATION, CatalogEntry, Check, Evidence, Row
+from .model import PRESENTATION, CatalogEntry, Check, ConsultantFinding, Evidence, InputError, Row
 
 NOT_RECORDED = "Not recorded"
 NOT_CHECKED = "Not checked"
@@ -100,17 +100,50 @@ def affected(check: Check, entry) -> str:
     presentation = PRESENTATION["checks"][entry.id] if isinstance(entry, CatalogEntry) else {"unit": entry}
     unit, row_unit, evaluated = presentation["unit"], presentation.get("rowUnit"), check.evaluated
     number = len(check.rows)
+    total_shown = evaluated is not None
     if row_unit:
         # The rows and the places checked are different things, such as objects in key vaults.
         text = _count(number, row_unit)
         if all(r.resource_id for r in check.rows):
             places = len({r.resource_id.lower() for r in check.rows})
             text += f" in {_out_of(places, evaluated, unit)}"
+            total_shown = total_shown and places <= evaluated
+        else:
+            total_shown = False
     else:
         text = _out_of(number, evaluated, unit)
+        total_shown = total_shown and number <= evaluated
     if check.status == "Fail" and check.not_assessed:
-        text += " read"
+        text += " read" if total_shown else ", others not read"
     return text
+
+
+def _matches(values: dict, field: str, wanted) -> bool:
+    # In Python True equals 1, and the evidence means different things by them.
+    return (field in values and values[field] == wanted
+            and isinstance(values[field], bool) == isinstance(wanted, bool))
+
+
+def consultant_check(check_id: str, finding: ConsultantFinding, evidence: Evidence) -> Check:
+    """The rows that a consultant finding's query picks, as a Check.
+
+    Count it with the catalog entry of the source check: affected(result, entries[finding.query.source]).
+    """
+    query, field = finding.query, f"Field consultantFindings.{check_id}.evidence"
+    if query is None:
+        raise InputError(f"{field} is missing, so there are no rows to count.")
+    source = evidence.checks.get(query.source)
+    if source is None:
+        raise InputError(f"{field}.from is {query.source}, and the evidence file has no check with that ID.")
+    known = {name for row in source.rows for name in row.values}
+    unknown = sorted(set(query.where) - known) if source.rows else []
+    if unknown:
+        raise InputError(f"{field}.where names {', '.join(unknown)}, and the rows of {query.source} "
+                         f"do not have it. They have: {', '.join(sorted(known))}.")
+    rows = [r for r in source.rows if all(_matches(r.values, k, v) for k, v in query.where.items())]
+    # "Fail" makes affected() say when not everything was read, also when no row matches.
+    status = source.status if source.status in ("NotAssessed", "NotApplicable") else "Fail"
+    return Check(check_id, status, source.evaluated, rows, source.not_assessed)
 
 
 def columns(check_id: str, multi_subscription: bool) -> list[Column]:

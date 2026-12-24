@@ -1,0 +1,371 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "AzHealthCheck report findings",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "formatVersion",
+    "evidence",
+    "findings"
+  ],
+  "properties": {
+    "formatVersion": {
+      "const": "1.0"
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "startedUtc",
+        "catalogVersion"
+      ],
+      "properties": {
+        "startedUtc": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "catalogVersion": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      }
+    },
+    "reviewedBy": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "executiveSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "opening": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "priorities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "environmentSummary": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "sections": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "Subscription and Governance": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "Compute": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "Storage": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "Networking": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "Business Continuity": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "IAM, Security and Monitoring": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "findings": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^(GOV|CMP|STG|NET|BCR|SEC|ENT)-\\d{3}$": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "include",
+            "severity",
+            "basis"
+          ],
+          "properties": {
+            "include": {
+              "type": "boolean"
+            },
+            "severity": {
+              "enum": [
+                "Red",
+                "Amber",
+                "Green"
+              ]
+            },
+            "basis": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "rows",
+                "evaluated"
+              ],
+              "properties": {
+                "rows": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "evaluated": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              }
+            },
+            "recheck": {
+              "type": "boolean"
+            },
+            "observation": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "recommendation": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "exceptions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "resource",
+                  "reason",
+                  "acceptedBy",
+                  "reviewDate"
+                ],
+                "properties": {
+                  "resource": {
+                    "type": "string",
+                    "pattern": "\\S"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "pattern": "\\S"
+                  },
+                  "acceptedBy": {
+                    "type": "string",
+                    "pattern": "\\S"
+                  },
+                  "reviewDate": {
+                    "type": "string",
+                    "format": "date"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "consultantFindings": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^CON-\\d{3}$": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "title",
+            "section",
+            "severity"
+          ],
+          "properties": {
+            "include": {
+              "type": "boolean"
+            },
+            "title": {
+              "type": "string"
+            },
+            "section": {
+              "enum": [
+                "Subscription and Governance",
+                "Compute",
+                "Storage",
+                "Networking",
+                "Business Continuity",
+                "IAM, Security and Monitoring"
+              ]
+            },
+            "severity": {
+              "enum": [
+                "Red",
+                "Amber",
+                "Green"
+              ]
+            },
+            "affected": {
+              "type": "string"
+            },
+            "ncsc": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "references": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "title",
+                  "url"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "why": {
+              "type": "string"
+            },
+            "observation": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "recommendation": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "evidence": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "from",
+                "where"
+              ],
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "pattern": "^(GOV|CMP|STG|NET|BCR|SEC|ENT)-\\d{3}$"
+                },
+                "where": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "additionalProperties": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "\\S"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "actionPlan": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "after": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
+    "openQuestions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "question": {
+            "type": "string"
+          },
+          "how": {
+            "type": "string"
+          },
+          "related": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
