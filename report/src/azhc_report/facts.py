@@ -48,6 +48,11 @@ _COPIES = {
 }
 REPLICATION = {f"Standard_{k}": v for k, v in _COPIES.items()}
 REPLICATION |= {f"Premium_{k}": _COPIES[k] for k in ("LRS", "ZRS")}
+# Which soft delete setting the module reads, by storage account kind (lower case).
+SOFT_DELETE_SETTING = {
+    "storage": "files", "storagev2": "files", "filestorage": "files",
+    "blobstorage": "blobs", "blockblobstorage": "blobs",
+}
 
 
 @dataclass(frozen=True)
@@ -79,20 +84,33 @@ def _count(number: int, unit) -> str:
     return f"{number} {unit[0] if number == 1 else unit[1]}"
 
 
+def _out_of(number: int, total: int | None, unit) -> str:
+    """'3 of 9 storage accounts', or '3 storage accounts' when the total is unknown or too small."""
+    if total is None or number > total:
+        return _count(number, unit)
+    return f"{number} of {_count(total, unit)}"
+
+
 def affected(check: Check, entry) -> str:
     """'3 of 9 storage accounts'. `entry` is a CatalogEntry, or a (singular, plural) unit."""
+    if check.status == "NotAssessed":
+        return "Not assessed"
+    if check.status == "NotApplicable":
+        return "Nothing to assess"
     presentation = PRESENTATION["checks"][entry.id] if isinstance(entry, CatalogEntry) else {"unit": entry}
-    unit, row_unit, number = presentation["unit"], presentation.get("rowUnit"), len(check.rows)
+    unit, row_unit, evaluated = presentation["unit"], presentation.get("rowUnit"), check.evaluated
+    number = len(check.rows)
     if row_unit:
-        # The rows and the evaluated count are different things, such as objects in key vaults.
-        # After a partial read the vault count may not include every vault that has a row.
+        # The rows and the places checked are different things, such as objects in key vaults.
         text = _count(number, row_unit)
-        if check.evaluated and not check.not_assessed:
-            text += f" in {_count(check.evaluated, unit)}"
-        return text
-    if check.evaluated is None or number > check.evaluated:
-        return _count(number, unit)
-    return f"{number} of {_count(check.evaluated, unit)}"
+        if all(r.resource_id for r in check.rows):
+            places = len({r.resource_id.lower() for r in check.rows})
+            text += f" in {_out_of(places, evaluated, unit)}"
+    else:
+        text = _out_of(number, evaluated, unit)
+    if check.status == "Fail" and check.not_assessed:
+        text += " read"
+    return text
 
 
 def columns(check_id: str, multi_subscription: bool) -> list[Column]:
@@ -115,8 +133,22 @@ def _scope(value: str, evidence: Evidence) -> str:
     return "Tenant root management group" if value.lower() == root.lower() else value
 
 
-def display(check_id: str, field: str, value, evidence: Evidence) -> str:
-    """One evidence value as the report shows it."""
+def _soft_delete(value: str, evidence: Evidence, row: Row | None) -> str:
+    """'On (files)': the state, and which setting it is when the account kind is known."""
+    state = {"Enabled": "On", "Disabled": "Off"}.get(value)
+    if state is None:
+        return value
+    kind = row.values.get("Kind") if row else None
+    accounts = evidence.checks.get("STG-001")
+    if not kind and row and row.resource_id and accounts:
+        kinds = {a.resource_id.lower(): a.values.get("Kind") for a in accounts.rows if a.resource_id}
+        kind = kinds.get(row.resource_id.lower())
+    setting = SOFT_DELETE_SETTING.get(str(kind).lower())
+    return f"{state} ({setting})" if setting else state
+
+
+def display(check_id: str, field: str, value, evidence: Evidence, row: Row | None = None) -> str:
+    """One evidence value as the report shows it. `row` is the row the value comes from."""
     if value is None:
         return NOT_RECORDED
     if isinstance(value, bool):
@@ -138,7 +170,7 @@ def display(check_id: str, field: str, value, evidence: Evidence) -> str:
     if field == "ResourceType":
         return RESOURCE_TYPES.get(text.lower(), text)
     if field == "SoftDeleteEnabled":
-        return {"Enabled": "On", "Disabled": "Off"}.get(text, text)
+        return _soft_delete(text, evidence, row)
     if field == "MissingTags" and text == "(no tags)":
         return "No tags at all"
     if field == "DisplayName" and text.startswith("ASC Default"):
@@ -161,6 +193,7 @@ def hot_groups(severities: dict[str, str], rows: dict[str, list[Row]]) -> list[H
     """
     found: dict[tuple[str, str], set[str]] = {}
     names: dict[tuple[str, str], str] = {}
+    subscriptions: dict[tuple[str, str], str] = {}
     for finding in severities:
         for row in rows.get(finding, []):
             match = _GROUP_ID.match(row.resource_id or "")
@@ -169,6 +202,8 @@ def hot_groups(severities: dict[str, str], rows: dict[str, list[Row]]) -> list[H
             subscription, group = match[1], match[2]
             key = (subscription.lower(), group.lower())
             found.setdefault(key, set()).add(finding)
+            written = row.subscription_id if row.subscription_id.lower() == key[0] else subscription
+            subscriptions.setdefault(key, written)
             # Azure changes the case of names in IDs, so prefer the spelling of the group column.
             shown = str(row.values.get("ResourceGroup") or "")
             if shown.lower() == key[1]:
@@ -177,7 +212,7 @@ def hot_groups(severities: dict[str, str], rows: dict[str, list[Row]]) -> list[H
                 names.setdefault(key, group)
     order = sorted(severities, key=lambda i: SEVERITY_ORDER.index(severities[i]))  # stable
     groups = [
-        HotGroup(key[0], names[key], [i for i in order if i in ids], sum(severities[i] == "Red" for i in ids))
+        HotGroup(subscriptions[key], names[key], [i for i in order if i in ids], sum(severities[i] == "Red" for i in ids))
         for key, ids in found.items() if len(ids) >= HOT_GROUP_MINIMUM
     ]
     return sorted(groups, key=lambda g: (-len(g.finding_ids), -g.red, g.name.lower(), g.subscription))
@@ -195,6 +230,8 @@ def recovery_table(evidence: Evidence) -> list[RecoveryRow]:
     limited = bool((evidence.run.get("criteria") or {}).get("production"))
 
     def lock(subscription: str, group: str) -> str:
+        if not group:
+            return NOT_CHECKED
         if (subscription, group) in unlocked:
             return "No"
         if not locks or limited or subscription in unread or "" in unread:
@@ -210,7 +247,7 @@ def recovery_table(evidence: Evidence) -> list[RecoveryRow]:
             display("STG-001", "StorageAccountName", v.get("StorageAccountName"), evidence),
             display("STG-001", "ResourceGroup", group, evidence),
             REPLICATION.get(sku) or display("STG-001", "Replication", sku, evidence),
-            display("STG-001", "SoftDeleteEnabled", v.get("SoftDeleteEnabled"), evidence),
-            lock(row.subscription_id.lower(), str(group).lower()),
+            display("STG-001", "SoftDeleteEnabled", v.get("SoftDeleteEnabled"), evidence, row),
+            lock(row.subscription_id.lower(), str(group or "").lower()),
         ))
     return result

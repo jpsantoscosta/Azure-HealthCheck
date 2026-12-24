@@ -303,7 +303,7 @@
         },
         {
           "field": "SoftDeleteEnabled",
-          "heading": "Soft delete (files)",
+          "heading": "Soft delete",
           "weight": 1.4
         }
       ]
@@ -373,7 +373,7 @@
         },
         {
           "field": "SoftDeleteEnabled",
-          "heading": "Soft delete (files)",
+          "heading": "Soft delete",
           "weight": 4
         }
       ]

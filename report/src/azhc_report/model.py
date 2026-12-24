@@ -114,13 +114,17 @@ def load_catalog(path: Path | None = None) -> Catalog:
 
 
 def check_versions(evidence: Evidence, catalog: Catalog) -> list[str]:
-    """Returns warnings. A different major catalog version is refused."""
+    """Returns warnings. A different major catalog version and unknown check IDs are refused."""
     found, own = evidence.catalog_version.split("."), catalog.version.split(".")
     text = (f"The evidence file was collected with check catalog {evidence.catalog_version} "
             f"(field catalog.version), and this builder has {catalog.version}.")
     if found[0] != own[0]:
         raise InputError(f"{text} Collect the evidence again, or use the builder from the same release "
                          "as the module.")
+    unknown = sorted(set(evidence.checks) - set(catalog.entries))
+    if unknown:
+        raise InputError(f"{text} Field checks holds IDs that the builder does not know: {', '.join(unknown)}. "
+                         "Update the report builder.")
     if found[1] != own[1]:
         return [f"{text} Check that the report covers the checks you expect."]
     return []
