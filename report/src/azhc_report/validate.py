@@ -4,7 +4,7 @@ import re
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 
-from .facts import REGIONS, acceptance, consultant_check, fingerprint, shortened, unassessed
+from .facts import REGIONS, acceptance, consultant_check, fingerprint, shortened, unassessed, unread
 from .model import (Brand, Catalog, Check, Engagement, Evidence, Findings, InputError, check_versions)
 
 # The words that docs/writing-style.md says to avoid. A test compares this with the document.
@@ -461,7 +461,6 @@ class _Validation:
 
     def coverage(self) -> dict:
         counts = dict.fromkeys(("run", "passed", "failed", "nothing_to_assess", "not_assessed", "partly"), 0)
-        names = {s["id"].lower(): s["name"] for s in self.evidence.run["subscriptions"]}
         for id, entry in self.catalog.entries.items():
             check = self.evidence.checks.get(id)
             status = check.status if check else "NotAssessed"
@@ -469,9 +468,8 @@ class _Validation:
             if status == "Pass" and gaps:  # a check that could not read everything has not passed
                 status = "NotAssessed"
             if status == "NotAssessed" or gaps:
-                reasons = [f"{g['scope']} in {names.get(g['subscriptionId'].lower()) or 'the tenant'}: {g['reason']}"
-                           for g in gaps]
-                reason = shortened("; ".join(dict.fromkeys(reasons)), 300) or (
+                reasons = [f"{what}: {why}" for what, why in unread(check, self.evidence)] if check else []
+                reason = shortened("; ".join(reasons), 300) or (
                     "No reason is given." if check else "The check is not in the evidence file.")
                 state = "was not assessed" if status == "NotAssessed" else "was assessed only in part"
                 self.warnings.add(_FINDING, id, f"{id} {state}. {reason}")

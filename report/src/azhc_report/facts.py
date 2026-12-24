@@ -10,6 +10,8 @@ from .model import (PRESENTATION, AcceptedRisk, CatalogEntry, Check, ConsultantF
 
 NOT_RECORDED = "Not recorded"
 NOT_CHECKED = "Not checked"
+NOT_ASSESSED = "Not assessed"
+NOTHING_TO_ASSESS = "Nothing to assess"
 SEVERITY_ORDER = ("Red", "Amber", "Green")
 HOT_GROUP_MINIMUM = 3
 _RAN = ("Fail", "Pass", "NotApplicable")
@@ -96,6 +98,18 @@ def unassessed(check: Check | None) -> bool:
     return check is None or check.status not in _RAN or (not check.rows and bool(check.not_assessed))
 
 
+def subscription_name(id: str, evidence: Evidence) -> str:
+    """The name of a subscription, or its ID when it has no name. No ID means the whole tenant."""
+    names = {s["id"].lower(): s["name"] for s in evidence.run["subscriptions"]}
+    return names.get(id.lower()) or id or "the tenant"
+
+
+def unread(check: Check, evidence: Evidence) -> list[tuple[str, str]]:
+    """What a check could not read, and the reason. Each pair once."""
+    return list(dict.fromkeys((f"{gap['scope']} in {subscription_name(gap['subscriptionId'], evidence)}", gap["reason"])
+                              for gap in check.not_assessed))
+
+
 def _count(number: int, unit) -> str:
     return f"{number} {unit[0] if number == 1 else unit[1]}"
 
@@ -114,9 +128,9 @@ def _out_of(number: int, total: int | None, unit) -> str:
 def affected(check: Check, entry) -> str:
     """'3 of 9 storage accounts'. `entry` is a CatalogEntry, or a (singular, plural) unit."""
     if check.status == "NotAssessed":
-        return "Not assessed"
+        return NOT_ASSESSED
     if check.status == "NotApplicable":
-        return "Nothing to assess"
+        return NOTHING_TO_ASSESS
     presentation = PRESENTATION["checks"][entry.id] if isinstance(entry, CatalogEntry) else {"unit": entry}
     unit, row_unit, evaluated = presentation["unit"], presentation.get("rowUnit"), check.evaluated
     number = len(check.rows)
@@ -248,8 +262,7 @@ def format_date(date: datetime) -> str:
 def _scope(value: str, evidence: Evidence) -> str:
     subscription = re.fullmatch(r"/subscriptions/([^/]+)/?", value, re.I)
     if subscription:
-        names = {s["id"].lower(): s["name"] for s in evidence.run["subscriptions"]}
-        return f"Subscription {names.get(subscription[1].lower()) or subscription[1]}"
+        return f"Subscription {subscription_name(subscription[1], evidence)}"
     root = f"/providers/Microsoft.Management/managementGroups/{evidence.run['tenantId']}"
     return "Tenant root management group" if value.lower() == root.lower() else value
 

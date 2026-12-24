@@ -171,7 +171,7 @@ class Writer:
         """A paragraph. Check IDs become links to their findings and the names in `bold` go bold."""
         self._add(_paragraph(self._style(style), _runs(text, bold, links=True)))
 
-    def numbered(self, items) -> None:
+    def numbered(self, items, bold: frozenset[str] = frozenset()) -> None:
         """A numbered list that starts at 1."""
         items = list(items)
         if not items:
@@ -179,7 +179,7 @@ class Writer:
         use = self.styles.add_numbering([_level("decimal", "%1.", 454, 454)])
         style = self._style("Normal")
         for item in items:
-            self._add(_paragraph(style, _runs(item, links=True), numbering=(0, use)))
+            self._add(_paragraph(style, _runs(item, bold, links=True), numbering=(0, use)))
 
     def field(self, code: str) -> None:
         """A Word field, such as a table of contents. Word fills it in when the field is updated."""

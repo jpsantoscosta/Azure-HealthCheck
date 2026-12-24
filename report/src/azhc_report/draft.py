@@ -299,14 +299,14 @@ def _append(patch: Patch, key: str, items: list[dict]) -> None:
     patch.append((key,), items)
 
 
-def save(text: str, path: Path) -> None:
+def save(content: str | bytes, path: Path) -> None:
     """Writes to a temporary file and swaps it in, so that a failure leaves the old file as it was."""
     path = Path(path).resolve()
     try:
-        handle, temporary = tempfile.mkstemp(prefix=".draft-", suffix=".tmp", dir=path.parent)
+        handle, temporary = tempfile.mkstemp(prefix=".azhc-", suffix=".tmp", dir=path.parent)
         try:
             with os.fdopen(handle, "wb") as file:
-                file.write(text.encode("utf-8"))
+                file.write(content if isinstance(content, bytes) else content.encode("utf-8"))
                 file.flush()
                 os.fsync(file.fileno())
             os.replace(temporary, path)
