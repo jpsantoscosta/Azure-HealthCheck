@@ -1,0 +1,750 @@
+{
+  "checks": {
+    "GOV-001": {
+      "unit": [
+        "subscription",
+        "subscriptions"
+      ],
+      "columns": [
+        {
+          "field": "SubscriptionName",
+          "heading": "Subscription",
+          "weight": 5.2
+        },
+        {
+          "field": "SubscriptionId",
+          "heading": "Subscription ID",
+          "weight": 8.4
+        },
+        {
+          "field": "State",
+          "heading": "State",
+          "weight": 3
+        }
+      ]
+    },
+    "GOV-002": {
+      "unit": [
+        "resource group",
+        "resource groups"
+      ],
+      "columns": [
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 10.6
+        },
+        {
+          "field": "Location",
+          "heading": "Region",
+          "weight": 6
+        }
+      ]
+    },
+    "GOV-003": {
+      "unit": [
+        "resource group or VM",
+        "resource groups and VMs"
+      ],
+      "columns": [
+        {
+          "field": "ResourceName",
+          "heading": "Name",
+          "weight": 5
+        },
+        {
+          "field": "ResourceType",
+          "heading": "Type",
+          "weight": 3
+        },
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 4.6
+        },
+        {
+          "field": "MissingTags",
+          "heading": "Missing tags",
+          "weight": 4
+        }
+      ]
+    },
+    "GOV-004": {
+      "unit": [
+        "policy assignment",
+        "policy assignments"
+      ],
+      "columns": [
+        {
+          "field": "DisplayName",
+          "heading": "Policy assignment",
+          "weight": 10.6
+        },
+        {
+          "field": "Scope",
+          "heading": "Assigned at",
+          "weight": 6
+        }
+      ]
+    },
+    "CMP-001": {
+      "unit": [
+        "managed disk",
+        "managed disks"
+      ],
+      "columns": [
+        {
+          "field": "DiskName",
+          "heading": "Disk",
+          "weight": 5
+        },
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 4.4
+        },
+        {
+          "field": "Location",
+          "heading": "Region",
+          "weight": 2.8
+        },
+        {
+          "field": "SkuName",
+          "heading": "Disk type",
+          "weight": 2.8
+        },
+        {
+          "field": "DiskSizeGB",
+          "heading": "Size (GB)",
+          "weight": 1.6
+        }
+      ]
+    },
+    "CMP-002": {
+      "unit": [
+        "public IP address",
+        "public IP addresses"
+      ],
+      "columns": [
+        {
+          "field": "PublicIpName",
+          "heading": "Public IP address",
+          "weight": 4.6
+        },
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 4.6
+        },
+        {
+          "field": "Location",
+          "heading": "Region",
+          "weight": 2.8
+        },
+        {
+          "field": "SkuName",
+          "heading": "SKU",
+          "weight": 2
+        },
+        {
+          "field": "IpAddress",
+          "heading": "Address",
+          "weight": 2.6
+        }
+      ]
+    },
+    "CMP-003": {
+      "unit": [
+        "virtual machine",
+        "virtual machines"
+      ],
+      "columns": [
+        {
+          "field": "VMName",
+          "heading": "Virtual machine",
+          "weight": 5
+        },
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 5.6
+        },
+        {
+          "field": "Location",
+          "heading": "Region",
+          "weight": 3
+        },
+        {
+          "field": "PowerState",
+          "heading": "Power state",
+          "weight": 3
+        }
+      ]
+    },
+    "CMP-004": {
+      "unit": [
+        "virtual machine",
+        "virtual machines"
+      ],
+      "columns": [
+        {
+          "field": "VMName",
+          "heading": "Virtual machine",
+          "weight": 4.6
+        },
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 5
+        },
+        {
+          "field": "OsDiskType",
+          "heading": "OS disk",
+          "weight": 3.4
+        },
+        {
+          "field": "DataDiskTypes",
+          "heading": "Data disks",
+          "weight": 3.6
+        }
+      ]
+    },
+    "CMP-005": {
+      "unit": [
+        "virtual machine",
+        "virtual machines"
+      ],
+      "columns": [
+        {
+          "field": "VMName",
+          "heading": "Virtual machine",
+          "weight": 4.4
+        },
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 5
+        },
+        {
+          "field": "CpuAvg7d",
+          "heading": "CPU average (%)",
+          "weight": 2.4
+        },
+        {
+          "field": "CpuP95_7d",
+          "heading": "CPU 95th percentile (%)",
+          "weight": 2.8
+        },
+        {
+          "field": "Threshold",
+          "heading": "Threshold (%)",
+          "weight": 2
+        }
+      ]
+    },
+    "CMP-006": {
+      "unit": [
+        "SQL instance",
+        "SQL instances"
+      ],
+      "columns": [
+        {
+          "field": "Name",
+          "heading": "Name",
+          "weight": 5
+        },
+        {
+          "field": "ResourceType",
+          "heading": "Type",
+          "weight": 4
+        },
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 4.8
+        },
+        {
+          "field": "Location",
+          "heading": "Region",
+          "weight": 2.8
+        }
+      ]
+    },
+    "STG-001": {
+      "unit": [
+        "storage account",
+        "storage accounts"
+      ],
+      "columns": [
+        {
+          "field": "StorageAccountName",
+          "heading": "Storage account",
+          "weight": 4.7
+        },
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 5
+        },
+        {
+          "field": "Kind",
+          "heading": "Kind",
+          "weight": 1.9
+        },
+        {
+          "field": "Replication",
+          "heading": "Replication",
+          "weight": 2.4
+        },
+        {
+          "field": "MinimumTlsVersion",
+          "heading": "Min. TLS",
+          "weight": 1.2
+        },
+        {
+          "field": "SoftDeleteEnabled",
+          "heading": "Soft delete (files)",
+          "weight": 1.4
+        }
+      ]
+    },
+    "STG-002": {
+      "unit": [
+        "storage account",
+        "storage accounts"
+      ],
+      "columns": [
+        {
+          "field": "StorageAccountName",
+          "heading": "Storage account",
+          "weight": 6
+        },
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 6.6
+        },
+        {
+          "field": "MinimumTlsVersion",
+          "heading": "Minimum TLS version",
+          "weight": 4
+        }
+      ]
+    },
+    "STG-003": {
+      "unit": [
+        "storage account",
+        "storage accounts"
+      ],
+      "severity": "Red",
+      "columns": [
+        {
+          "field": "StorageAccountName",
+          "heading": "Storage account",
+          "weight": 6
+        },
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 6.6
+        },
+        {
+          "field": "AllowBlobPublicAccess",
+          "heading": "Anonymous access allowed",
+          "weight": 4
+        }
+      ]
+    },
+    "STG-004": {
+      "unit": [
+        "storage account",
+        "storage accounts"
+      ],
+      "columns": [
+        {
+          "field": "StorageAccountName",
+          "heading": "Storage account",
+          "weight": 6
+        },
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 6.6
+        },
+        {
+          "field": "SoftDeleteEnabled",
+          "heading": "Soft delete (files)",
+          "weight": 4
+        }
+      ]
+    },
+    "STG-005": {
+      "unit": [
+        "storage account",
+        "storage accounts"
+      ],
+      "severity": "Red",
+      "columns": [
+        {
+          "field": "StorageAccountName",
+          "heading": "Storage account",
+          "weight": 5
+        },
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 5.4
+        },
+        {
+          "field": "PublicNetworkAccess",
+          "heading": "Public network access",
+          "weight": 3.4
+        },
+        {
+          "field": "DefaultAction",
+          "heading": "Firewall default",
+          "weight": 2.8
+        }
+      ]
+    },
+    "NET-001": {
+      "unit": [
+        "subnet",
+        "subnets"
+      ],
+      "columns": [
+        {
+          "field": "SubnetName",
+          "heading": "Subnet",
+          "weight": 5.6
+        },
+        {
+          "field": "VNetName",
+          "heading": "Virtual network",
+          "weight": 5.4
+        },
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 5.6
+        }
+      ]
+    },
+    "NET-002": {
+      "unit": [
+        "network interface",
+        "network interfaces"
+      ],
+      "columns": [
+        {
+          "field": "NicName",
+          "heading": "Network interface",
+          "weight": 6
+        },
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 7.6
+        },
+        {
+          "field": "Location",
+          "heading": "Region",
+          "weight": 3
+        }
+      ]
+    },
+    "NET-003": {
+      "unit": [
+        "network security group",
+        "network security groups"
+      ],
+      "rowUnit": [
+        "rule",
+        "rules"
+      ],
+      "columns": [
+        {
+          "field": "NsgName",
+          "heading": "Network security group",
+          "weight": 3.4
+        },
+        {
+          "field": "RuleName",
+          "heading": "Rule",
+          "weight": 3
+        },
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 3.4
+        },
+        {
+          "field": "Source",
+          "heading": "Source",
+          "weight": 2.6
+        },
+        {
+          "field": "DestinationPorts",
+          "heading": "Ports",
+          "weight": 2.4
+        },
+        {
+          "field": "Priority",
+          "heading": "Priority",
+          "weight": 1.8
+        }
+      ]
+    },
+    "BCR-001": {
+      "unit": [
+        "virtual machine",
+        "virtual machines"
+      ],
+      "columns": [
+        {
+          "field": "VMName",
+          "heading": "Virtual machine",
+          "weight": 6
+        },
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 7.6
+        },
+        {
+          "field": "Location",
+          "heading": "Region",
+          "weight": 3
+        }
+      ]
+    },
+    "SEC-001": {
+      "unit": [
+        "key vault",
+        "key vaults"
+      ],
+      "columns": [
+        {
+          "field": "VaultName",
+          "heading": "Key vault",
+          "weight": 5
+        },
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 5.8
+        },
+        {
+          "field": "SoftDelete",
+          "heading": "Soft delete",
+          "weight": 2.6
+        },
+        {
+          "field": "PurgeProtection",
+          "heading": "Purge protection",
+          "weight": 3.2
+        }
+      ]
+    },
+    "SEC-002": {
+      "unit": [
+        "key vault",
+        "key vaults"
+      ],
+      "rowUnit": [
+        "object",
+        "objects"
+      ],
+      "columns": [
+        {
+          "field": "Name",
+          "heading": "Object",
+          "weight": 4.4
+        },
+        {
+          "field": "ObjectType",
+          "heading": "Type",
+          "weight": 2
+        },
+        {
+          "field": "VaultName",
+          "heading": "Key vault",
+          "weight": 5
+        },
+        {
+          "field": "ExpiresOn",
+          "heading": "Expires",
+          "weight": 3.2
+        },
+        {
+          "field": "DaysToExpiry",
+          "heading": "Days left",
+          "weight": 2
+        }
+      ]
+    },
+    "SEC-003": {
+      "unit": [
+        "Defender plan",
+        "Defender plans"
+      ],
+      "columns": [
+        {
+          "field": "PlanName",
+          "heading": "Defender plan",
+          "weight": 10.6
+        },
+        {
+          "field": "Tier",
+          "heading": "Tier",
+          "weight": 6
+        }
+      ]
+    },
+    "SEC-004": {
+      "unit": [
+        "App Service app",
+        "App Service apps"
+      ],
+      "severity": "Red",
+      "columns": [
+        {
+          "field": "AppServiceName",
+          "heading": "App",
+          "weight": 5
+        },
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 5.2
+        },
+        {
+          "field": "Kind",
+          "heading": "Kind",
+          "weight": 3.2
+        },
+        {
+          "field": "PublicNetworkAccess",
+          "heading": "Public network access",
+          "weight": 3.2
+        }
+      ]
+    },
+    "SEC-005": {
+      "unit": [
+        "SQL server or Managed Instance",
+        "SQL servers and Managed Instances"
+      ],
+      "severity": "Red",
+      "columns": [
+        {
+          "field": "Name",
+          "heading": "Name",
+          "weight": 5
+        },
+        {
+          "field": "ResourceType",
+          "heading": "Type",
+          "weight": 3.4
+        },
+        {
+          "field": "ResourceGroup",
+          "heading": "Resource group",
+          "weight": 4.8
+        },
+        {
+          "field": "PublicNetworkAccess",
+          "heading": "Public network access",
+          "weight": 3.4
+        }
+      ]
+    },
+    "SEC-006": {
+      "unit": [
+        "role assignment",
+        "role assignments"
+      ],
+      "columns": [
+        {
+          "field": "PrincipalName",
+          "heading": "Name",
+          "weight": 5.4
+        },
+        {
+          "field": "PrincipalType",
+          "heading": "Type",
+          "weight": 2.6
+        },
+        {
+          "field": "Role",
+          "heading": "Role",
+          "weight": 2.6
+        },
+        {
+          "field": "Scope",
+          "heading": "Scope",
+          "weight": 6
+        }
+      ]
+    },
+    "SEC-007": {
+      "unit": [
+        "subscription",
+        "subscriptions"
+      ],
+      "columns": [
+        {
+          "field": "SubscriptionName",
+          "heading": "Subscription",
+          "weight": 10.6
+        },
+        {
+          "field": "DiagnosticConfigured",
+          "heading": "Activity Log export",
+          "weight": 6
+        }
+      ]
+    }
+  },
+  "referenceTitles": {
+    "https://learn.microsoft.com/en-us/azure/app-service/networking-features": "Networking Features - Azure App Service",
+    "https://learn.microsoft.com/en-us/azure/app-service/overview-private-endpoint": "Use Private Endpoints for Apps - Azure App Service",
+    "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log": "Activity Log in Azure Monitor - Azure Monitor",
+    "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings": "Diagnostic Settings in Azure Monitor - Azure Monitor",
+    "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources": "Lock your Azure resources to protect your infrastructure - Azure Resource Manager",
+    "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/tag-resources": "Use tags to organize your Azure resources and management hierarchy - Azure Resource Manager",
+    "https://learn.microsoft.com/en-us/azure/azure-sql/azure-sql-iaas-vs-paas-what-is-overview": "What Is Azure SQL? - Azure SQL",
+    "https://learn.microsoft.com/en-us/azure/azure-sql/database/network-access-controls-overview": "Network Access Controls - Azure SQL Database",
+    "https://learn.microsoft.com/en-us/azure/azure-sql/database/private-endpoint-overview": "Azure Private Link - Azure SQL Database",
+    "https://learn.microsoft.com/en-us/azure/backup/backup-azure-vms-introduction": "About Azure VM backup - Azure Backup",
+    "https://learn.microsoft.com/en-us/azure/backup/quick-backup-vm-portal": "Quickstart - Back up a VM with the Azure portal by using Azure Backup - Azure Backup",
+    "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview": "What is Azure Bastion?",
+    "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/resource-tagging": "Define your tagging strategy - Cloud Adoption Framework",
+    "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/resource-org-subscriptions": "Subscription considerations and recommendations - Cloud Adoption Framework",
+    "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-cloud-introduction": "Microsoft Defender for Cloud Overview - Microsoft Defender for Cloud",
+    "https://learn.microsoft.com/en-us/azure/defender-for-cloud/enhanced-security-features-overview": "Microsoft Defender for Cloud Overview - Microsoft Defender for Cloud",
+    "https://learn.microsoft.com/en-us/azure/defender-for-cloud/just-in-time-access-overview": "Understand Just-in-time Virtual Machine Access - Microsoft Defender for Cloud",
+    "https://learn.microsoft.com/en-us/azure/governance/policy/concepts/assignment-structure": "Details of the policy assignment structure - Azure Policy",
+    "https://learn.microsoft.com/en-us/azure/governance/policy/overview": "Overview of Azure Policy - Azure Policy",
+    "https://learn.microsoft.com/en-us/azure/key-vault/certificates/overview-renew-certificate": "About Azure Key Vault certificate renewal",
+    "https://learn.microsoft.com/en-us/azure/key-vault/general/soft-delete-overview": "Azure Key Vault soft-delete",
+    "https://learn.microsoft.com/en-us/azure/key-vault/keys/how-to-configure-key-rotation": "Configure cryptographic key auto-rotation in Azure Key Vault",
+    "https://learn.microsoft.com/en-us/azure/role-based-access-control/best-practices": "Best practices for Azure RBAC",
+    "https://learn.microsoft.com/en-us/azure/storage/blobs/anonymous-read-access-prevent": "Remediate anonymous read access to blob data (Azure Resource Manager deployments) - Azure Storage",
+    "https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-overview": "Soft Delete for Blobs to Recover Data - Azure Storage",
+    "https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-container-overview": "Soft Delete for Containers in Azure Storage - Azure Storage",
+    "https://learn.microsoft.com/en-us/azure/storage/common/storage-network-security": "Firewall rules and network access for Azure Blob, Data Lake, Queue, and Table Storage",
+    "https://learn.microsoft.com/en-us/azure/storage/common/storage-redundancy": "Azure Storage redundancy - Azure Storage",
+    "https://learn.microsoft.com/en-us/azure/storage/common/transport-layer-security-configure-minimum-version": "Enforce a Minimum Required Version of Transport Layer Security (TLS) - Azure Storage",
+    "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-prevent-file-share-deletion": "Azure File Share Soft Delete",
+    "https://learn.microsoft.com/en-us/azure/virtual-machines/disks-find-unattached-portal": "Find and delete unattached Azure managed and unmanaged disks - Azure portal - Azure Virtual Machines",
+    "https://learn.microsoft.com/en-us/azure/virtual-machines/disks-types": "Select a disk type for Azure IaaS VMs - managed disks - Azure Virtual Machines",
+    "https://learn.microsoft.com/en-us/azure/virtual-machines/resize-vm": "Resize a virtual machine - Azure Virtual Machines",
+    "https://learn.microsoft.com/en-us/azure/virtual-machines/states-billing": "States and billing status - Azure Virtual Machines",
+    "https://learn.microsoft.com/en-us/azure/virtual-machines/windows/convert-unmanaged-to-managed-disks": "Migrate a Windows virtual machine from unmanaged disks to managed disks - Azure Virtual Machines",
+    "https://learn.microsoft.com/en-us/azure/virtual-network/ip-services/public-ip-addresses": "Public IP addresses in Azure - Azure Virtual Network",
+    "https://learn.microsoft.com/en-us/azure/virtual-network/manage-network-security-group": "Create, Change, or Delete Azure Network Security Groups",
+    "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview": "Azure network security groups overview",
+    "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure": "What is Privileged Identity Management? - Microsoft Entra ID Governance"
+  }
+}
