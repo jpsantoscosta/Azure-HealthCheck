@@ -6,6 +6,7 @@ import re
 import tempfile
 import textwrap
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from .facts import SEVERITY_ORDER, consultant_check, fingerprint
@@ -45,6 +46,7 @@ class DraftResult:
     questions_added: int
     questions_answered: int  # earlier questions about something that has now been read
     review_cleared: bool
+    questions_reopened: int  # earlier questions that apply again
 
 
 def _clean(text: str, limit: int = 500) -> str:
@@ -61,8 +63,21 @@ def _catalog_comment(entry) -> list[str]:
             for line in textwrap.wrap(_clean(part, 2000), 96, break_on_hyphens=False)]
 
 
-def _scope_questions(evidence: Evidence, catalog: Catalog) -> dict[str, dict]:
-    """One question for each part of the estate that could not be read, whichever checks needed it."""
+def _scope_question(written: str, where: str, ids: list[str], reasons: list[str]) -> dict:
+    checks = f"check {ids[0]}" if len(ids) == 1 else f"checks {', '.join(ids)}"
+    return {
+        "question": _clean(f"Could not read {written} in {where}. What would the {checks} find there?"),
+        "how": _clean("Collect the evidence again once it can be read. "
+                      f"The reason given was: {' '.join(reasons)}", 600),
+        "related": ids[0],
+    }
+
+
+def _unread_scopes(evidence: Evidence, catalog: Catalog) -> dict[str, tuple]:
+    """Each part of the estate that could not be read: its key, the checks that needed it, and its question.
+
+    The question is a function of the check IDs it is to name.
+    """
     scopes: dict[tuple[str, str], tuple[str, list[str], list[str]]] = {}
     for id in catalog.entries:
         for gap in evidence.checks[id].not_assessed if id in evidence.checks else []:
@@ -73,23 +88,18 @@ def _scope_questions(evidence: Evidence, catalog: Catalog) -> dict[str, dict]:
             if gap["reason"] not in reasons:
                 reasons.append(gap["reason"])
     names = {s["id"].lower(): s["name"] for s in evidence.run["subscriptions"]}
-    questions = {}
+    found = {}
     for (subscription, scope), (written, ids, reasons) in scopes.items():
         where = f"the subscription {names.get(subscription) or subscription}" if subscription else "the tenant"
-        checks = f"check {ids[0]}" if len(ids) == 1 else f"checks {', '.join(ids)}"
         key = "scope:" + hashlib.sha256(json.dumps([subscription, scope]).encode("ascii")).hexdigest()[:12]
-        questions[key] = {
-            "question": _clean(f"Could not read {written} in {where}. What would the {checks} find there?"),
-            "how": _clean("Collect the evidence again once it can be read. "
-                          f"The reason given was: {' '.join(reasons)}", 600),
-            "related": ids[0],
-        }
-    return questions
+        found[key] = (ids, partial(_scope_question, written, where, reasons=reasons))
+    return found
 
 
-def _unchecked_question(id: str, title: str) -> dict:
+def _unchecked_question(id: str, title: str, state: str = "true") -> dict:
     return {
-        "question": _clean(f"Is the finding {id}, {title}, still true? This collection could not check it in full."),
+        "question": _clean(f"Is the finding {id}, {title}, still {state}? "
+                           "This collection could not check it in full."),
         "how": "Collect the evidence again with read access to everything the check needs, "
                "or confirm the setting in the Azure portal.",
         "related": id,
@@ -109,7 +119,9 @@ class _Update:
 
     def __init__(self, text: str, evidence: Evidence, new_run: bool):
         self.patch, self.evidence, self.new_run = Patch(text), evidence, new_run
-        self.asked = set(self.patch.data["evidence"].get("asked") or [])
+        # What the last run called for: draftKey, and for a part not read, the checks that needed it.
+        self.asked = {key: set(filter(None, ids.split(","))) for key, _, ids in
+                      (a.partition("=") for a in self.patch.data["evidence"].get("asked") or [])}
         self.wanted: dict[str, dict] = {}  # open questions that the evidence calls for, by draftKey
         self.gone: list[str] = []
         self.changed: list[str] = []
@@ -127,7 +139,8 @@ class _Update:
         if unknown:
             # Not run is not the same as fixed: the finding stays, to be looked at.
             key = f"unchecked:{id}"
-            if basis and not basis["rows"]:
+            if basis and not basis["rows"]:  # gone before: it stays out, but someone should know
+                self.wanted[key] = _unchecked_question(id, title, "fixed")
                 return
             if not entry.get("include", True):
                 if key in self.asked:
@@ -187,14 +200,19 @@ def draft(evidence: Evidence, catalog: Catalog, existing: Path | None) -> DraftR
     else:
         existing = Path(existing)
         current = load_findings(existing)
+        ours, theirs = evidence.run["tenantId"], current.tenant_id
+        if theirs and theirs.lower() != ours.lower():
+            raise InputError(f"{existing}: this findings file belongs to another tenant. It was written for "
+                             f"tenant {theirs}, and the evidence is from tenant {ours}. Use a new findings "
+                             "file for this evidence.")
         new_run, consultant_findings = current.evidence_started_utc != started, current.consultant_findings
         text = existing.read_bytes().decode("utf-8-sig")
     try:
         return _draft(_Update(text, evidence, new_run), catalog, consultant_findings, existing)
     except CannotPatch as e:
-        raise InputError(f"{existing}: draft cannot update this file safely, so it has not changed it. "
-                         "Look for YAML anchors (&), aliases (*) and blocks marked |+, and write "
-                         "those parts out by hand.") from e
+        raise InputError(f"{existing}: draft cannot update field {e} safely, so it has not changed the file. "
+                         "Look for YAML anchors (&), aliases (*) and blocks marked |+ there, and write "
+                         "that part out by hand.") from e
 
 
 def _draft(update: _Update, catalog: Catalog, consultant_findings: dict, existing: Path | None) -> DraftResult:
@@ -209,10 +227,12 @@ def _draft(update: _Update, catalog: Catalog, consultant_findings: dict, existin
     for id, finding in consultant_findings.items():
         if finding.query is None:
             continue
-        try:
-            check = consultant_check(id, finding, evidence)
-        except InputError as e:
-            raise InputError(f"{existing}: {e}") from e
+        check = None  # a check that the evidence lacks was not run, which is not an error in the query
+        if finding.query.source in evidence.checks or finding.query.source not in catalog.entries:
+            try:
+                check = consultant_check(id, finding, evidence)
+            except InputError as e:
+                raise InputError(f"{existing}: {e}") from e
         update.finding("consultantFindings", id, check, finding.title or "no title")
 
     added = [id for id in failed if id not in in_file]
@@ -223,35 +243,63 @@ def _draft(update: _Update, catalog: Catalog, consultant_findings: dict, existin
              "recheck": False, "observation": [], "recommendation": []}
         for id in added}, {id: _catalog_comment(catalog.entries[id]) for id in added})
 
-    planned = {id for action in patch.data.get("actionPlan") or [] for id in action.get("findings") or []}
+    # A lone "-" in a list is an empty entry, which the file format allows.
+    planned = {id for action in patch.data.get("actionPlan") or [] for id in (action or {}).get("findings") or []}
     _append(patch, "actionPlan", [
         {"action": "", "findings": [id], "after": []}
         for id in sorted(added, key=lambda i: SEVERITY_ORDER.index(catalog.entries[i].severity))
         if id not in planned])
 
-    update.wanted |= _scope_questions(evidence, catalog)
     soft_delete = evidence.checks.get("STG-004")
     if soft_delete and (soft_delete.status in ("Pass", "Fail") or soft_delete.evaluated):
         update.wanted["blob:STG-004"] = _BLOB_QUESTION
-    # A question is added once. The consultant may reword it, or delete it, and it does not come back.
-    in_questions = {q.get("draftKey") for q in patch.data.get("openQuestions") or []}
-    questions = [{**question, "draftKey": key} for key, question in update.wanted.items()
-                 if key not in in_questions and key not in update.asked]
+    questions, reopened, asked, answered = _questions(update, _unread_scopes(evidence, catalog))
     _append(patch, "openQuestions", questions)
-    answered = len({key for key in update.asked - set(update.wanted)
-                    if not key.startswith("blob:")} & in_questions)
 
     patch.put(("evidence",), "startedUtc", evidence.run["startedUtc"])
     patch.put(("evidence",), "catalogVersion", evidence.catalog_version)
-    if update.wanted or update.asked:
-        patch.put(("evidence",), "asked", sorted(update.wanted))
+    patch.put(("evidence",), "tenantId", evidence.run["tenantId"])
+    if asked or update.asked:
+        patch.put(("evidence",), "asked", sorted(asked))
 
     review_cleared = bool(patch.data.get("reviewedBy")) and bool(
-        added or update.gone or update.changed or questions or answered)
+        added or update.gone or update.changed or questions or reopened or answered)
     if review_cleared:
         patch.put((), "reviewedBy", None)
     return DraftResult(patch.result(), added, update.gone, update.changed, len(questions), answered,
-                       review_cleared)
+                       review_cleared, reopened)
+
+
+def _questions(update: _Update, scopes: dict[str, tuple]) -> tuple[list[dict], int, list[str], int]:
+    """The questions to add, how many apply again, what this run calls for, and how many are answered.
+
+    A question is added once. The consultant may reword it, or delete it, and it does not come back
+    while the same thing is called for.
+    """
+    covered: dict[str, set[str]] = {}  # the questions in the file that draft wrote
+    for question in update.patch.data.get("openQuestions") or []:
+        key, _, ids = ((question or {}).get("draftKey") or "").partition("=")
+        covered.setdefault(key, set()).update(filter(None, ids.split(",")))
+    questions, reopened, asked = [], 0, list(update.wanted)
+    for key, question in update.wanted.items():
+        if key in update.asked:
+            continue
+        if key in covered:
+            reopened += 1
+        else:
+            questions.append({**question, "draftKey": key})
+    for key, (ids, question) in scopes.items():
+        asked.append(f"{key}={','.join(ids)}")
+        before = update.asked.get(key)
+        new = [i for i in ids if i not in (before or ())]
+        missing = [i for i in new if i not in covered.get(key, ())]
+        if missing:
+            questions.append({**question(ids=missing), "draftKey": f"{key}={','.join(missing)}"})
+        if key in covered and new and (before is None or not missing):
+            reopened += 1
+    gone = set(update.asked) - set(update.wanted) - set(scopes)
+    answered = sum(key in covered for key in gone if not key.startswith("blob:"))
+    return questions, reopened, asked, answered
 
 
 def _append(patch: Patch, key: str, items: list[dict]) -> None:

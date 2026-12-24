@@ -6,6 +6,7 @@ and moves comments. Here the parser only says where things are, and only those c
 import json
 import re
 
+from ruamel.yaml.constructor import DuplicateKeyError
 from ruamel.yaml.error import YAMLError
 from ruamel.yaml.nodes import MappingNode, ScalarNode, SequenceNode
 
@@ -14,8 +15,14 @@ from .model import yaml_parser
 _PLAIN = re.compile(r"Red|Amber|Green|[A-Z]{3}-\d{3}")
 
 
+_BROKEN = (YAMLError, DuplicateKeyError)
+
+
 class CannotPatch(Exception):
-    """The file is laid out in a way that cannot be changed without risk to the rest of it."""
+    """A field is laid out in a way that cannot be changed without risk to the rest of the file."""
+
+    def __init__(self, path: tuple):
+        super().__init__("".join(f"[{p}]" if isinstance(p, int) else f".{p}" for p in path).removeprefix("."))
 
 
 def flow(value) -> str:
@@ -51,33 +58,31 @@ def _is_null(node) -> bool:
     return isinstance(node, ScalarNode) and node.tag.endswith(":null")
 
 
-def _end(node) -> int:
-    """Where the last thing written inside a node ends. A block node's own end mark is further on."""
-    if isinstance(node, ScalarNode) or node.flow_style or not node.value:
-        return node.end_mark.index
-    if not isinstance(node, MappingNode):
-        return _end(node.value[-1])
-    key, value = node.value[-1]
-    # With nothing after the colon, the value's marks are at whatever comes next.
-    return key.end_mark.index if _is_null(value) and not value.value else _end(value)
+def _is_empty(node) -> bool:
+    """Nothing written at all, as after "key:" or a lone "-". Its marks are at whatever comes next."""
+    return _is_null(node) and not node.value
 
 
 class Patch:
-    """`data` follows every change, and `result` checks that the text says the same."""
+    """`data` follows every change, and after each one the text is checked to say the same."""
 
     def __init__(self, text: str):
-        self.text = text
         self.eol = "\r\n" if "\r\n" in text else "\n"
-        self.data = yaml_parser().load(text)
+        self.original = text
+        # Lines are added after the last one, so it must end. A block of text there gains a final newline.
+        self.text = self.start = text if text.endswith("\n") else text + self.eol
+        self.data = yaml_parser().load(self.text)
 
     def result(self) -> str:
+        return self.original if self.text == self.start else self.text
+
+    def _check(self, path: tuple) -> None:
         try:
             found = yaml_parser().load(self.text)
-        except YAMLError as e:
-            raise CannotPatch from e
+        except _BROKEN as e:
+            raise CannotPatch(path) from e
         if found != self.data:
-            raise CannotPatch
-        return self.text
+            raise CannotPatch(path)
 
     # Where things are
 
@@ -93,8 +98,8 @@ class Patch:
                 else:
                     key, node = None, node.value[part]
             return parent, key, node
-        except (YAMLError, StopIteration) as e:
-            raise CannotPatch from e
+        except (*_BROKEN, StopIteration) as e:
+            raise CannotPatch(path) from e
 
     def _get(self, path: tuple):
         data = self.data
@@ -114,15 +119,34 @@ class Patch:
     def _trimmed(self, index: int) -> int:
         return len(self.text[:index].rstrip())
 
+    def _after_colon(self, key) -> int:
+        colon = re.compile(r"[ \t]*:").match(self.text, key.end_mark.index)
+        return colon.end() if colon else key.end_mark.index
+
+    def _end(self, node) -> int:
+        """Where the last thing written inside a node ends. A block node's own end mark is further on."""
+        if isinstance(node, ScalarNode) or node.flow_style or not node.value:
+            return node.end_mark.index
+        if isinstance(node, MappingNode):
+            key, value = node.value[-1]
+            return self._after_colon(key) if _is_empty(value) else self._end(value)
+        last = node.value[-1]
+        if _is_empty(last):
+            dash = rf"(?m)^ {{{node.start_mark.column}}}-(?=\s|$)"
+            found = list(re.finditer(dash, self.text[:last.start_mark.index]))
+            if found:
+                return found[-1].end()
+        return self._end(last)
+
     def _splice(self, start: int, end: int, new: str) -> None:
         self.text = self.text[:start] + new + self.text[end:]
 
     def _value_span(self, key, node) -> tuple[int, int, str]:
         """Where a value is, and what to put before a new one."""
-        if _is_null(node) and not node.value:  # nothing after the colon
-            colon = self.text.index(":", key.end_mark.index) + 1
+        if _is_empty(node):
+            colon = self._after_colon(key)
             return colon, colon, " "
-        return node.start_mark.index, self._trimmed(_end(node)), ""
+        return node.start_mark.index, self._trimmed(self._end(node)), ""
 
     def _add_lines(self, after: int, column: int, lines: list[str]) -> None:
         """New lines below the line that ends at `after`, and below the comments that belong to it."""
@@ -149,6 +173,7 @@ class Patch:
             start, end, space = self._value_span(*self._find((*path, key))[1:])
             self._splice(start, end, space + flow(value))
             mapping[key] = value
+            self._check((*path, key))
 
     def add(self, path: tuple, entries: dict, comments: dict | None = None) -> None:
         """New keys at the end of the mapping at `path`. `comments` go above their key."""
@@ -172,9 +197,13 @@ class Patch:
         if _is_flow(node) and (inside_flow or not empty):
             if empty:
                 at = node.end_mark.index - 1
+            elif isinstance(node, MappingNode) and _is_empty(node.value[-1][1]):
+                # "evaluated: }" needs its null written before something can follow it.
+                at = self._after_colon(node.value[-1][0])
+                in_line = " null, " + in_line
             else:
                 last = node.value[-1]
-                at = _end(last[1] if isinstance(node, MappingNode) else last)
+                at = self._end(last[1] if isinstance(node, MappingNode) else last)
                 in_line = ", " + in_line
             self._splice(at, at, in_line)
         elif empty and inside_flow:
@@ -196,12 +225,13 @@ class Patch:
             self._splice(len(before), after, "")
             self._add_lines(len(before), column, [line for block in blocks for line in block])
         else:
-            self._add_lines(self._trimmed(_end(node)), node.start_mark.column,
+            self._add_lines(self._trimmed(self._end(node)), node.start_mark.column,
                             [line for block in blocks for line in block])
         if path and self._get(path) is None:
             self._get(path[:-1])[path[-1]] = type(new)()
         target = self._get(path)
         target.update(new) if isinstance(new, dict) else target.extend(new)
+        self._check((*path, next(iter(new))) if isinstance(new, dict) else path)
 
     def comment_above(self, path: tuple, comment: str) -> None:
         _, key, _ = self._find(path)
@@ -209,6 +239,7 @@ class Patch:
         line = self.text[start:]
         indent = line[:len(line) - len(line.lstrip(" "))]
         self._splice(start, start, f"{indent}{comment}{self.eol}")
+        self._check(path)
 
     def remove_comment_above(self, path: tuple, pattern: re.Pattern) -> None:
         """Removes matching lines from the comment above a key."""
@@ -222,3 +253,4 @@ class Patch:
             if pattern.fullmatch(line):
                 self._splice(previous, start, "")
             start = previous
+        self._check(path)

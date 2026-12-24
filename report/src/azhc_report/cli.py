@@ -1,5 +1,6 @@
 """The azhc-report command."""
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -13,6 +14,10 @@ def main(argv: list[str] | None = None) -> int:
     command = commands.add_parser("draft", help="write or update the findings file from the evidence")
     command.add_argument("--evidence", type=Path, required=True, help="the .evidence.json file of the collection")
     command.add_argument("--findings", type=Path, required=True, help="the findings file to write or update")
+    for stream in (sys.stdout, sys.stderr):
+        # A path with letters that the console lacks must not stop the command after the file is written.
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     arguments = parser.parse_args(argv)
     if arguments.command is None:
         parser.print_help()
@@ -25,8 +30,14 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def _inside_repo(path: Path) -> bool:
+    """Compares folders, not text: Windows has several spellings for one folder."""
+    full = path.resolve()
+    return any(os.path.exists(p) and os.path.samefile(p, REPO) for p in (full, *full.parents))
+
+
 def _draft(evidence_path: Path, findings: Path) -> None:
-    if findings.resolve().is_relative_to(REPO):
+    if _inside_repo(findings):
         raise InputError(f"{findings}: this is inside the clone of the Azure-HealthCheck repository. The "
                          "findings file holds client data, so save it in a folder outside the clone.")
     evidence, catalog = load_evidence(evidence_path), load_catalog()
@@ -59,7 +70,10 @@ def _summary(result: DraftResult) -> None:
               "Remove them if they are answered.")
     if result.review_cleared:
         print("reviewedBy has been cleared, because the file needs to be reviewed again.")
-    if not (result.added or result.changed or result.gone or result.questions_added or result.questions_answered):
+    if result.questions_reopened:
+        print(f"Open questions that apply again: {result.questions_reopened}. Check what they say.")
+    if not (result.added or result.changed or result.gone or result.questions_added
+            or result.questions_answered or result.questions_reopened):
         print("No finding or question changed.")
     steps = []
     if result.added:

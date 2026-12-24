@@ -202,6 +202,7 @@ class Findings:
     consultant_findings: dict[str, ConsultantFinding]
     action_plan: list[Action]
     open_questions: list[OpenQuestion]
+    tenant_id: str = ""  # evidence.tenantId: whose findings these are
 
 
 @dataclass(frozen=True)
@@ -577,7 +578,8 @@ def load_findings(path: Path) -> Findings:
         [Action(a.get("action", ""), a.get("findings", []), [int(n) for n in a.get("after", [])])
          for a in data.get("actionPlan", [])],
         [OpenQuestion(q.get("question", ""), q.get("how", ""), q.get("related", ""))
-         for q in data.get("openQuestions", [])])
+         for q in data.get("openQuestions", [])],
+        data["evidence"].get("tenantId", ""))
 
 
 def load_brand(path: Path | None) -> Brand:
