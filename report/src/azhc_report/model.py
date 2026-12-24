@@ -266,11 +266,13 @@ def load_catalog(path: Path | None = None) -> Catalog:
     data = _read_json(path, fix)
     _validate(data, "catalog.schema.json", path, fix)
     entries = {}
+    moved = PRESENTATION["movedPages"]
     for c in data["checks"]:
+        references = list(dict.fromkeys(moved.get(url, url) for url in c["references"]))
         severity = PRESENTATION["checks"].get(c["id"], {}).get("severity", c["defaultRag"])
         entries[c["id"]] = CatalogEntry(
             c["id"], c["section"], c["title"], c["kind"], severity, c["ncsc"], c["mcsb"],
-            c["criterion"], c["justification"], c["recommendation"], c["references"])
+            c["criterion"], c["justification"], c["recommendation"], references)
     return Catalog(data["version"], data["sections"], entries)
 
 

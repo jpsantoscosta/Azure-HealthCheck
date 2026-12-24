@@ -104,6 +104,15 @@ def node_text(node) -> str:
     return {"tab": "\t", "ptab": "\t", "noBreakHyphen": "-"}.get(local(node), "\n")
 
 
+_BREAKS = re.compile("[\t\n\x0b\x0c\r\x85\u2028\u2029]+")
+_FORBIDDEN = re.compile("[^\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+def one_line(value) -> str:
+    """A value that goes into the report: one line, without the characters that XML does not allow."""
+    return "" if value is None else _FORBIDDEN.sub("", _BREAKS.sub(" ", str(value)))
+
+
 def paragraph_text(paragraph) -> str:
     return "".join(map(node_text, own_nodes(paragraph)))
 

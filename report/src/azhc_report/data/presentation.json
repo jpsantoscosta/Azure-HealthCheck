@@ -706,6 +706,9 @@
       ]
     }
   },
+  "movedPages": {
+    "https://learn.microsoft.com/en-us/azure/defender-for-cloud/enhanced-security-features-overview": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-cloud-introduction"
+  },
   "referenceTitles": {
     "https://learn.microsoft.com/en-us/azure/app-service/networking-features": "Networking Features - Azure App Service",
     "https://learn.microsoft.com/en-us/azure/app-service/overview-private-endpoint": "Use Private Endpoints for Apps - Azure App Service",
@@ -722,7 +725,6 @@
     "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/resource-tagging": "Define your tagging strategy - Cloud Adoption Framework",
     "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/resource-org-subscriptions": "Subscription considerations and recommendations - Cloud Adoption Framework",
     "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-cloud-introduction": "Microsoft Defender for Cloud Overview - Microsoft Defender for Cloud",
-    "https://learn.microsoft.com/en-us/azure/defender-for-cloud/enhanced-security-features-overview": "Microsoft Defender for Cloud Overview - Microsoft Defender for Cloud",
     "https://learn.microsoft.com/en-us/azure/defender-for-cloud/just-in-time-access-overview": "Understand Just-in-time Virtual Machine Access - Microsoft Defender for Cloud",
     "https://learn.microsoft.com/en-us/azure/governance/policy/concepts/assignment-structure": "Details of the policy assignment structure - Azure Policy",
     "https://learn.microsoft.com/en-us/azure/governance/policy/overview": "Overview of Azure Policy - Azure Policy",

@@ -17,7 +17,7 @@ from docx.shared import Emu
 from lxml import etree
 
 from .clean import (P, PPR, RPR, SECTPR, T, TC, TEXT, VAL, W, Cleaned, clean, fields, find, is_on, is_true, kept_text,
-                    local, node_text, number, own_nodes, parse, q)
+                    local, node_text, number, one_line, own_nodes, parse, q)
 from .model import Brand, InputError
 from .pictures import clean_picture, picture_format
 
@@ -359,7 +359,7 @@ def fill_tokens(doc: WordDocument, values: dict[str, str], logo: Path | None) ->
             found += [unquote(t) for t in _LINK_TOKEN.findall(e.get("href", ""))]
         found += [unquote(t) for rel in part.rels.values() if rel.is_external
                   for t in _LINK_TOKEN.findall(rel.target_ref)]
-    known = {name.lower(): _plain(value) for name, value in values.items()}
+    known = {name.lower(): one_line(value) for name, value in values.items()}
     unknown = [f"{{{{{t}}}}}" for t in dict.fromkeys(found) if _name(t) not in {*known, "logo"}]
     if unknown:
         raise InputError(f"The template has fields that the builder does not know: {', '.join(unknown)}. Correct or "
@@ -443,12 +443,6 @@ def _stories(doc: WordDocument) -> list:
 
 def _name(token: str) -> str:
     return token.strip().lower()
-
-
-def _plain(value) -> str:
-    """One line, without the characters that XML does not allow."""
-    text = re.sub(r"[\t\r\n]+", " ", str(value or ""))
-    return re.sub("[^\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]", "", text)
 
 
 def _fill_paragraph(p, values: dict, picture, part) -> None:

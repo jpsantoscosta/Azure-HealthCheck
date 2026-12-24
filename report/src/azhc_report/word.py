@@ -3,6 +3,7 @@
 Everything is written as XML in front of one element of the template. All text goes through _clean
 and _runs, so that it is cleaned and escaped in one place.
 """
+import math
 import re
 from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
@@ -15,7 +16,7 @@ from docx.shared import RGBColor
 
 from .brand import (HC_APPENDIX, HC_NOTE, HC_SEVERITY, HC_TABLE_HEADER, HC_TABLE_TEXT, Look, _level, _size, _stories,
                     _Styles)
-from .clean import W, number, q
+from .clean import PPR, TBL, P, W, find, is_on, number, one_line, q
 
 LINE = "C9D1DB"  # between the rows of a table
 TOTAL_LINE = "6B7380"  # above a total row
@@ -23,17 +24,23 @@ TOTAL_LINE = "6B7380"  # above a total row
 SHORT_TABLE = 12  # rows; a table this short stays on one page
 CELL_MARGIN = 100  # left and right, in twentieths of a point
 CHARACTER = 0.62  # the width of a character for each point of its size, wide fonts and bold included
+TALL_ROW = 25  # lines; a row with a taller cell may split, as Word cuts off what does not fit on a page
+AFTER_TABLE = 160  # space before the text that follows a table, in twentieths of a point
 FIELD_PLACEHOLDER = "Update this field to fill it in."
 
-_ID = re.compile(r"(?<![\w-])[A-Z]{3}-\d{3}(?![\w-])")
-_BREAKS = re.compile("[\t\n\x0b\x0c\r\x85\u2028\u2029]+")
-_FORBIDDEN = re.compile("[^\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+_ONE_ID = r"[A-Z]{3}-\d{3}(?![\w-])"
+_ID = re.compile(rf"(?<![\w-]){_ONE_ID}")
+_IDS = re.compile(rf"(?<![\w-]){_ONE_ID}(?:/{_ONE_ID})*")  # such as a pair, STG-001/STG-003
+_EXTENSION = re.compile(r"\.[^\W_]")  # after an ID, it makes a file name
+_APPENDIX = re.compile(r"(?<![\w-])Appendix [A-Z](?![\w-])")
 _PENDING = "?"  # starts the anchor of a link that finish() decides; no bookmark name can hold it
 
 
 def _clean(value) -> str:
-    """One line of text, without the characters that XML does not allow."""
-    return "" if value is None else _FORBIDDEN.sub("", _BREAKS.sub(" ", str(value)))
+    """The text of a value, ready for the report. None is empty."""
+    if value is not None and (isinstance(value, bool) or not isinstance(value, (str, int, float))):
+        raise TypeError(f"the report can hold text and numbers, not {value!r}")
+    return one_line(value)
 
 
 def _attribute(value: str) -> str:
@@ -41,35 +48,39 @@ def _attribute(value: str) -> str:
 
 
 def _runs(value, bold: frozenset = frozenset(), links: bool = False, strong: bool = False, colour: str = "") -> str:
-    """The text as runs. A check ID never breaks at its hyphen and can become a link to its finding.
-    The names in bold are matched as whole words, the longest first, and never inside an ID."""
+    """The text as runs. A check ID never breaks at its hyphen. It and "Appendix A" can become links,
+    but not an ID in a path or a file name. The names in bold are matched as whole words, the longest
+    first, in the text between these."""
     text = _clean(value)
-    spans = [(m.start(), m.end(), True) for m in _ID.finditer(text)]
+    special = [(m.start(), m.end(), m[0]) for m in _APPENDIX.finditer(text)]  # start, end, what it links to
+    for ids in _IDS.finditer(text):
+        in_path = text[:ids.start()].endswith(("/", "\\", ".")) or _EXTENSION.match(text, ids.end())
+        special += [(m.start(), m.end(), None if in_path else m[0])
+                    for m in _ID.finditer(text, ids.start(), ids.end())]
+    special.sort()
+    spans = [(start, end, False, target) for start, end, target in special]  # the flag is for bold
     names = sorted(filter(None, map(_clean, bold)), key=len, reverse=True)
     if names:
-        pattern = rf"(?<![\w-])(?:{'|'.join(map(re.escape, names))})(?![\w-])"
-        spans += [(m.start(), m.end(), False) for m in re.finditer(pattern, text)
-                  if not any(m.start() < end and start < m.end() for start, end, _ in spans)]
+        pattern = re.compile(rf"(?<![\w-])(?:{'|'.join(map(re.escape, names))})(?![\w-])")
+        between = zip([0, *(end for _, end, _ in special)], [*(start for start, _, _ in special), len(text)])
+        spans += [(m.start(), m.end(), True, None) for gap in between for m in pattern.finditer(text, *gap)]
 
-    def run(part: str, is_bold: bool = False, is_id: bool = False) -> str:
+    def run(part: str, is_bold: bool = False, keep_whole: bool = False) -> str:
         properties = "<w:b/><w:bCs/>" if is_bold or strong else ""
         properties += f'<w:color w:val="{colour}"/>' if colour else ""
         # Word's own element, not the character U+2011: the text then still reads as a plain hyphen.
-        pieces = part.split("-") if is_id else [part]
+        pieces = part.split("-") if keep_whole else [part]
         content = "<w:noBreakHyphen/>".join(f'<w:t xml:space="preserve">{escape(p)}</w:t>' for p in pieces)
         return f"<w:r>{f'<w:rPr>{properties}</w:rPr>' if properties else ''}{content}</w:r>"
 
     out, at = [], 0
-    for start, end, is_id in sorted(spans):
+    for start, end, is_bold, target in sorted(spans, key=lambda span: span[0]):
         if start > at:
             out.append(run(text[at:start]))
-        part = text[start:end]
-        if not is_id:
-            out.append(run(part, is_bold=True))
-        elif links:
-            out.append(f'<w:hyperlink w:anchor="{_PENDING}{part}" w:history="1">{run(part, is_id=True)}</w:hyperlink>')
-        else:
-            out.append(run(part, is_id=True))
+        piece = run(text[start:end], is_bold, keep_whole=not is_bold)
+        if links and target:
+            piece = f'<w:hyperlink w:anchor="{_PENDING}{target}" w:history="1">{piece}</w:hyperlink>'
+        out.append(piece)
         at = end
     if at < len(text):
         out.append(run(text[at:]))
@@ -77,8 +88,9 @@ def _runs(value, bold: frozenset = frozenset(), links: bool = False, strong: boo
 
 
 def _paragraph(style: str, content: str, keep: bool = False, numbering: tuple | None = None,
-               centre: bool = False) -> str:
+               centre: bool = False, new_page: bool = False) -> str:
     properties = f'<w:pStyle w:val="{_attribute(style)}"/>' + ("<w:keepNext/>" if keep else "")
+    properties += "<w:pageBreakBefore/>" if new_page else ""
     if numbering:
         properties += f'<w:numPr><w:ilvl w:val="{numbering[0]}"/><w:numId w:val="{numbering[1]}"/></w:numPr>'
     properties += '<w:jc w:val="center"/>' if centre else ""
@@ -113,27 +125,33 @@ class Writer:
         self.styles = _Styles(doc.styles.element, doc.part.numbering_part.element)
         self.added = []  # our own elements, so that finish() leaves the template's alone
         self.bookmarks = {}  # our key, such as a check ID, to the name of the bookmark in the file
+        self.appendices = 0
         marks = [e for _, root in _stories(doc) for e in root.iter(q("w:bookmarkStart"))]
         self.names = {e.get(q("w:name"), "").lower() for e in marks}
         self.next_bookmark = max((number(e.get(q("w:id"))) for e in marks), default=0) + 1
 
     # ---------- text
 
-    def heading(self, text, level: int, bookmark: str | None = None) -> None:
+    def heading(self, text, level: int, bookmark: str | None = None, new_page: bool = False) -> None:
         """A heading of level 1, 2 or 3. `bookmark` is the check ID of the finding it starts."""
         numbering = None
         if level <= 2 and self.look.heading_num is not None:
             numbering = (level - 1, self.look.heading_num)
-        self._heading(self.styles.id_of(f"heading {level}"), text, bookmark, numbering)
+        self._heading(self.styles.id_of(f"heading {level}"), text, bookmark, numbering=numbering, new_page=new_page)
 
     def appendix(self, text, bookmark: str | None = None) -> None:
-        self._heading(self._style(HC_APPENDIX), text, bookmark, None)
+        """A heading that the style letters. "Appendix A" in text and cells links to the first one."""
+        name = f"Appendix {chr(ord('A') + self.appendices)}"
+        key = name if bookmark is None else bookmark
+        self._heading(self._style(HC_APPENDIX), text, key)
+        self.bookmarks[name] = self.bookmarks[key]
+        self.appendices += 1
 
-    def _heading(self, style: str, text, key: str | None, numbering: tuple | None) -> None:
+    def _heading(self, style: str, text, key: str | None, **layout) -> None:
         content = _runs(text)
         if key is not None:
             content = self._bookmark(key, content)
-        self._add(_paragraph(style, content, numbering=numbering))
+        self._add(_paragraph(style, content, **layout))
 
     def _bookmark(self, key: str, content: str) -> str:
         if key in self.bookmarks:
@@ -172,17 +190,18 @@ class Writer:
         self._add(_paragraph(self._style("Normal"), content))
 
     def source_links(self, pairs, label: str = "") -> None:
-        """One note with the titles of (title, address) pairs as links. Each title and address once."""
+        """One note with the titles of (title, address) pairs as links. Each address once: the case
+        of the host and a slash at the end make no difference."""
         found, seen = [], set()
         for title, url in pairs:
             title = _clean(title).strip() or url
             parts = urlsplit(url)
             if parts.scheme not in ("http", "https") or not parts.netloc or not url.isprintable() or " " in url:
                 raise ValueError(f"not a web address: {url!r}")
-            keys = {("title", title.casefold()), ("url", url)}
-            if not keys & seen:
+            address = parts._replace(netloc=parts.netloc.lower(), path=parts.path.rstrip("/")).geturl()
+            if address not in seen:
                 found.append((title, url))
-            seen |= keys
+                seen.add(address)
         if not found:
             return
         links = [f'<w:hyperlink r:id="{self.doc.part.relate_to(url, RT.HYPERLINK, is_external=True)}" w:history="1">'
@@ -218,12 +237,12 @@ class Writer:
             properties += '<w:vAlign w:val="center"/>' if middle else ""
             return f"<w:tc><w:tcPr>{properties}</w:tcPr>{content}</w:tc>"
 
-        def row(cells: list, header: bool = False) -> str:
-            properties = "<w:cantSplit/>" + ("<w:tblHeader/>" if header else "")
+        def row(cells: list, header: bool = False, split: bool = False) -> str:
+            properties = ("" if split else "<w:cantSplit/>") + ("<w:tblHeader/>" if header else "")
             return f"<w:tr><w:trPr>{properties}</w:trPr>{''.join(cells)}</w:tr>"
 
         head = [cell(i, _paragraph(styles[HC_TABLE_HEADER], _runs(value, colour=self.look.accent_text), keep=short,
-                                   centre=i in center), fill=self.look.accent, middle=True)
+                                   centre=i in center or i == severity_col), fill=self.look.accent, middle=True)
                 for i, value in enumerate(headers)]
         out = [row(head, header=True)]
         for index, values in enumerate(rows):
@@ -231,7 +250,7 @@ class Writer:
             keep = short and not last
             strong = total and last
             top = f'<w:top w:val="single" w:sz="12" w:space="0" w:color="{TOTAL_LINE}"/>' if strong else ""
-            cells = []
+            cells, tallest = [], 0
             for i, value in enumerate(values):
                 if i == severity_col and value:
                     label, fill, colour = severity[value]
@@ -243,8 +262,10 @@ class Writer:
                 lines = value if isinstance(value, (list, tuple)) else [value]
                 content = "".join(_paragraph(styles[HC_TABLE_TEXT], _runs(line, links=True, strong=strong), keep=keep,
                                              centre=i in center) for line in lines or [""])
-                cells.append(cell(i, content, borders=top, middle=i in center))
-            out.append(row(cells))
+                cells.append(cell(i, content, borders=top))
+                fits = max(1, int((widths[i] - 2 * CELL_MARGIN) / self._character_width()))  # in one line
+                tallest = max(tallest, sum(max(1, math.ceil(len(_clean(line)) / fits)) for line in lines))
+            out.append(row(cells, split=tallest > TALL_ROW))
 
         def line(side: str, shown: bool) -> str:
             if not shown:
@@ -267,7 +288,6 @@ class Writer:
     def _minimum(self, headers: list, rows: list, severity_col: int | None) -> list[int]:
         """The width each column needs for the longest word of its header, for a check ID and for a
         severity label, so that none of these breaks. Estimated, as the font is the company's."""
-        size = _size(self.styles, [], self.styles.named(HC_TABLE_TEXT))
         found = []
         for i, header in enumerate(headers):
             words = _clean(header).split()
@@ -278,8 +298,12 @@ class Writer:
                     for value in row[i] if isinstance(row[i], (list, tuple)) else [row[i]]:
                         words += _ID.findall(_clean(value))
             longest = max(map(len, words), default=1)
-            found.append(round(longest * size * 20 * CHARACTER) + 2 * CELL_MARGIN)
+            found.append(round(longest * self._character_width()) + 2 * CELL_MARGIN)
         return found
+
+    def _character_width(self) -> float:
+        """An estimate for the text of a table, in twentieths of a point."""
+        return _size(self.styles, [], self.styles.named(HC_TABLE_TEXT)) * 20 * CHARACTER
 
     def _indent(self) -> int:
         """Up to Word 2010, a table's indent is measured to its text, and since then to its edge."""
@@ -294,15 +318,15 @@ class Writer:
         if before is None:
             return
         if before.tag == q("w:tbl"):
-            self._add(_paragraph(self._style("Normal"), "", keep=True))
+            self._add(_paragraph(self._style("Normal"), "", keep=True), space=False)
         elif before.tag == q("w:p") and self.added and before is self.added[-1]:
             before.get_or_add_pPr().keepNext_val = True
 
     # ---------- the end
 
     def finish(self) -> None:
-        """Turns the check IDs into links, now that all findings are known. An ID without a finding
-        in the report stays plain text."""
+        """Turns check IDs and appendix names into links, now that all headings are known. What has
+        no heading in the report stays plain text."""
         for element in self.added:
             for link in list(element.iter(q("w:hyperlink"))):
                 anchor = link.get(q("w:anchor"), "")
@@ -317,8 +341,23 @@ class Writer:
                         link.addprevious(run)
                     link.getparent().remove(link)
         last = self.at.getprevious()
-        if self.at.tag == q("w:sectPr") and last is not None and last.tag == q("w:tbl"):
-            self._add(_paragraph(self._style("Normal"), ""))
+        if last is not None and last.tag == TBL:
+            if self.at.tag == P:  # the template's own text follows
+                self._space_after_table(self.at)
+            elif self.at.tag == q("w:sectPr"):
+                self._add(_paragraph(self._style("Normal"), ""), space=False)
+
+    def _space_after_table(self, paragraph) -> None:
+        """Gives a paragraph that would touch a table some space, on the paragraph itself. A style
+        that gives more keeps it, and a paragraph that starts a page needs none."""
+        style = find(paragraph, "w:pPr/w:pStyle")
+        style = self.styles.named("Normal") if style is None else self.styles.by_id.get(style.get(q("w:val")))
+        nearest = [p for p in (paragraph.find(PPR), *self.styles.properties(style, PPR)) if p is not None]
+        page_break = next((b for p in nearest if (b := find(p, "w:pageBreakBefore")) is not None), None)
+        before = next((s.get(q("w:before")) for p in nearest
+                       if (s := find(p, "w:spacing")) is not None and s.get(q("w:before")) is not None), None)
+        if not is_on(page_break) and number(before) < AFTER_TABLE:
+            paragraph.get_or_add_pPr().get_or_add_spacing().set(q("w:before"), str(AFTER_TABLE))
 
     def _look_like_a_link(self, link) -> None:
         """The template's style for links, or else the accent colour and a line under the text."""
@@ -339,10 +378,13 @@ class Writer:
             raise ValueError(f"the document has no paragraph style {name}")
         return style.get(q("w:styleId"))
 
-    def _add(self, xml: str):
+    def _add(self, xml: str, space: bool = True):
         end = xml.index(">")
         links = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
         element = parse_xml(f"{xml[:end]} {W} {links}{xml[end:]}")
+        before = self.at.getprevious()
         self.at.addprevious(element)
+        if space and element.tag == P and before is not None and before.tag == TBL:
+            self._space_after_table(element)
         self.added.append(element)
         return element
