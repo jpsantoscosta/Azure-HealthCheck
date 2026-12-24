@@ -365,7 +365,7 @@ class _Report:
         self.w.heading("Introduction", 1, new_page=True)
         self.w.heading("Purpose and scope", 2)
         what = (f"{len(self.subscriptions)} Azure subscriptions compare" if len(self.subscriptions) != 1
-                else f"the Azure subscription {self.subscriptions[0]['name']} compares")
+                else f"the Azure subscription {subscription_name(self.subscriptions[0]['id'], self.evidence)} compares")
         self.w.text(Unlinked(f"This report shows how {what} with {checks} checks for governance, compute, storage, "
                              "networking, backup, identity and security. It lists what does not meet a check, why "
                              "that matters and what to do about it."))
@@ -404,7 +404,8 @@ class _Report:
         if self.multi and subscriptions and len(subscriptions.rows) == len(self.subscriptions):
             shown = f"{len(self.subscriptions)}, listed in the section {self.catalog.entries['GOV-001'].section}"
         else:
-            shown = [Unlinked(f"{s['name']} ({s['id']})") for s in self.subscriptions]
+            names = {s["id"]: subscription_name(s["id"], self.evidence) for s in self.subscriptions}
+            shown = [Unlinked(id if name == id else f"{name} ({id})") for id, name in names.items()]
         started = datetime.fromisoformat(run["startedUtc"].replace("Z", "+00:00"))
         parameters, limit = run["parameters"], run["parameters"]["cpuTopNPerSubscription"]
         rows = [["Subscriptions" if plural else "Subscription", shown],

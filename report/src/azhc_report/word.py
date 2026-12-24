@@ -301,13 +301,15 @@ class Writer:
 
         # Coloured cells get borders in their fill colour above and below: without them a thin white
         # line can show. Not at the sides, which make Word leave a gap between the cells (measured in Word).
-        def edges(colour: str) -> str:
-            return "".join(f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="{colour}"/>'
-                           for side in ("top", "bottom"))
+        # Nothing above a header, in the cells or the table: any line there shows as a hairline (measured in Word).
+        def edges(colour: str, header: bool = False) -> str:
+            line = f'w:val="single" w:sz="4" w:space="0" w:color="{colour}"'
+            top = 'w:val="nil"' if header else line
+            return f"<w:top {top}/><w:bottom {line}/>"
 
         head = [cell(i, _paragraph(styles[HC_TABLE_HEADER], _runs(value, colour=self.look.accent_text),
                                    keep=short or any(splits), centre=i in center or i == severity_col),
-                     fill=self.look.accent, borders=edges(self.look.accent), middle=True)
+                     fill=self.look.accent, borders=edges(self.look.accent, header=True), middle=True)
                 for i, value in enumerate(headers)]
         out = [row(head, header=True)]
         for index, values in enumerate(rows):
@@ -333,7 +335,7 @@ class Writer:
                 return f'<w:{side} w:val="nil"/>'
             return f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="{LINE}"/>'
 
-        borders = "".join(line(side, side in ("top", "bottom", "insideH"))
+        borders = "".join(line(side, side in ("bottom", "insideH"))
                           for side in ("top", "left", "bottom", "right", "insideH", "insideV"))
         margins = "".join(f'<w:{side} w:w="{width}" w:type="dxa"/>'
                           for side, width in (("top", 0), ("left", CELL_MARGIN), ("bottom", 0), ("right", CELL_MARGIN)))
