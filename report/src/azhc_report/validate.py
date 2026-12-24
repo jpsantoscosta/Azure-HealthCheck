@@ -4,6 +4,7 @@ import re
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 
+from .clean import is_web_address
 from .facts import REGIONS, acceptance, consultant_check, fingerprint, shortened, unassessed, unread
 from .model import (Brand, Catalog, Check, Engagement, Evidence, Findings, InputError, check_versions)
 
@@ -205,6 +206,10 @@ class _Validation:
         if self.same_tenant and _moment(ours) != _moment(theirs):
             self.errors.add(_INPUTS, "started", f"Findings file: evidence.startedUtc is {theirs}, and the evidence "
                             f"was collected at {ours}. Run draft again.")
+        day = self.engagement.document.date
+        if not 1980 <= day.year <= 2107:  # what the dates in a Word file, which is a zip file, can hold
+            self.errors.add(_ENGAGEMENT, "", f"Engagement file, document.date: a Word file cannot have the date {day}. "
+                            "Correct the year.")
         if self.engagement.document.status == "Final" and not (self.findings.reviewed_by or "").strip():
             self.errors.add(_ENGAGEMENT, "", "Findings file: reviewedBy is empty and document.status is Final. "
                             "Write who reviewed the report, or set the status to Draft.")
@@ -248,7 +253,13 @@ class _Validation:
     # Findings
 
     def findings_block(self) -> None:
+        empty = {id for id, c in self.evidence.checks.items() if c.status == "Fail" and not c.rows}
+        for id in empty if self.same_tenant else ():
+            self.errors.add(_FINDING, id, f"{id}: the evidence says that this check failed, and lists nothing that "
+                            "failed. Collect the evidence again.")
         for id, finding in self.findings.findings.items():
+            if id in empty:
+                continue
             if id not in self.catalog.entries:
                 self.errors.add(_FINDING, id, f"{id}: this is not a check ID that the builder knows. "
                                 "Correct it or remove the finding.")
@@ -277,7 +288,8 @@ class _Validation:
         if self.same_tenant:
             for id, entry in self.catalog.entries.items():
                 check = self.evidence.checks.get(id)
-                if entry.kind == "check" and check and check.status == "Fail" and id not in self.findings.findings:
+                if entry.kind == "check" and check and check.status == "Fail" and id not in empty \
+                        and id not in self.findings.findings:
                     self.run_draft(id, "the check failed and the findings file does not have it")
 
     def left_out(self, id: str) -> None:
@@ -337,6 +349,9 @@ class _Validation:
                     value, where = getattr(reference, key), f"{id} references {number} {key}"
                     if not value.strip():
                         self.errors.add(_FINDING, id, f"{where}: it is empty. Fill it in or remove the reference.")
+                    elif key == "url" and not is_web_address(value):
+                        self.errors.add(_FINDING, id, f"{where}: {value!r} is not a web address. Write the whole "
+                                        "address, starting with https://.")
                     self.texts.append(_Text(_FINDING, id, where, value, False))
             if problem:
                 self.errors.add(_FINDING, id, f"{id}: {problem} Correct the query.")
@@ -463,23 +478,18 @@ class _Validation:
         counts = dict.fromkeys(("run", "passed", "failed", "nothing_to_assess", "not_assessed", "partly"), 0)
         for id, entry in self.catalog.entries.items():
             check = self.evidence.checks.get(id)
-            status = check.status if check else "NotAssessed"
-            gaps = check.not_assessed if check else []
-            if status == "Pass" and gaps:  # a check that could not read everything has not passed
-                status = "NotAssessed"
-            if status == "NotAssessed" or gaps:
-                reasons = [f"{what}: {why}" for what, why in unread(check, self.evidence)] if check else []
-                reason = shortened("; ".join(reasons), 300) or (
-                    "No reason is given." if check else "The check is not in the evidence file.")
-                state = "was not assessed" if status == "NotAssessed" else "was assessed only in part"
+            unknown, gaps = unassessed(check), unread(id, self.evidence)
+            if gaps:
+                reason = shortened("; ".join(": ".join(filter(None, gap)) for gap in gaps), 300)
+                state = "was not assessed" if unknown else "was assessed only in part"
                 self.warnings.add(_FINDING, id, f"{id} {state}. {reason}")
             if entry.kind != "check":
                 continue
-            if status == "NotAssessed":
+            if unknown:
                 counts["not_assessed"] += 1
                 continue
             counts["run"] += 1
-            counts[{"Fail": "failed", "NotApplicable": "nothing_to_assess"}.get(status, "passed")] += 1
+            counts[{"Fail": "failed", "NotApplicable": "nothing_to_assess"}.get(check.status, "passed")] += 1
             counts["partly"] += bool(gaps)
         return counts
 

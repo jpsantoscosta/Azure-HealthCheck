@@ -2,25 +2,26 @@
 import io
 import re
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 
 from docx.document import Document as WordDocument
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls
-from docx.shared import Cm, Twips
+from docx.shared import Cm, Pt, Twips
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 from .brand import (HC_CAPTION, HC_COVER_DETAIL, HC_COVER_SUBTITLE, HC_COVER_TITLE, HC_HEADING, HC_LABEL, HC_NOTE,
-                    Template, fill_tokens, open_template)
+                    Template, cover_logo, fill_tokens, open_template)
 from .clean import P, one_line
-from .facts import (NOT_ASSESSED, NOT_CHECKED, NOTHING_TO_ASSESS, SEVERITY_ORDER, Column, accepted_rows, affected,
-                    columns, consultant_check, display, format_date, hot_groups, recovery_table, shortened,
-                    subscription_name, unassessed, unread)
+from .facts import (CPU_CHECK, LOCK_CHECK, NOT_ASSESSED, NOT_CHECKED, NOTHING_TO_ASSESS, SEVERITY_ORDER, Column,
+                    accepted_rows, affected, columns, consultant_check, cut_subscriptions, display, format_date,
+                    hot_groups, production_only, recovery_table, shortened, subscription_name, unassessed, unread)
 from .model import (PRESENTATION, AcceptedRisk, Brand, Catalog, Check, ConsultantFinding, Engagement, Evidence, Finding,
-                    Findings, InputError, Row)
-from .word import Writer
+                    Findings, Row)
+from .word import Unlinked, Writer
 
 BODY_ROWS = 10  # a longer table goes to Appendix C only
 
@@ -49,8 +50,9 @@ NAME_FIELDS = ("ResourceGroup", "StorageAccountName", "VaultName", "AppServiceNa
                "PublicIpName", "NicName", "NsgName", "VNetName")
 # What tells two items with one name apart, such as the subnets called default.
 ITEM_FIELDS = ("RuleName", "Role", "VaultName", "VNetName", "ResourceGroup")
-INCOMPLETE = ("The collector could not read everything, so items may be missing from this table. Appendix B lists what "
-              "it could not read.")
+UNKNOWN = "Unknown"  # what the collector writes when it could not read a soft delete setting
+HERE, THERE = "this table", "that table"  # what a note calls its table, below it and in front of Appendix C
+Note = Callable[[str], str]  # the text of a note, given one of these
 
 
 @dataclass(frozen=True)
@@ -79,7 +81,7 @@ class _Listing:
     headers: list[str]
     rows: list[list]
     weights: list[float]
-    note: str
+    note: Note
 
 
 def render(engagement: Engagement, findings: Findings, evidence: Evidence, catalog: Catalog, brand: Brand,
@@ -92,7 +94,7 @@ def render(engagement: Engagement, findings: Findings, evidence: Evidence, catal
         "title": document.title, "client": engagement.client.name, "version": document.version,
         "status": document.status, "date": format_date(document.date), "author": document.author,
         "consultancy": engagement.consultancy_name, "reference": engagement.client.reference}, brand.logo)
-    _Report(engagement, findings, evidence, catalog, template).write()
+    _Report(engagement, findings, evidence, catalog, brand, template).write()
     doc.core_properties.author = one_line(document.author)[:255]  # the file format allows no more
     doc.core_properties.created = datetime.combine(document.date, time())
     return doc
@@ -127,15 +129,25 @@ def _join(items: list[str]) -> str:
     return " and ".join(filter(None, [", ".join(items[:-1]), *items[-1:]]))
 
 
+def _sentence(text: str) -> str:
+    """The text with a full stop, unless it ends in punctuation, also inside quotes or brackets."""
+    text = text.strip()
+    return text if text.rstrip("\"')]\u2019\u201d").endswith(tuple(".!?:;,\u2026")) else f"{text}."
+
+
+def _no_note(table: str) -> str:
+    return ""
+
+
 def _heading_of(name: str) -> str:
     """'AllowBlobPublicAccess' as 'Allow blob public access', for a field that has no heading of ours."""
     return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name).capitalize()
 
 
 class _Report:
-    def __init__(self, engagement, findings, evidence, catalog, template: Template):
+    def __init__(self, engagement, findings, evidence, catalog, brand: Brand, template: Template):
         self.engagement, self.findings, self.evidence, self.catalog = engagement, findings, evidence, catalog
-        self.look, self.own_cover = template.look, not template.has_marker
+        self.look, self.logo, self.own_cover = template.look, brand.logo, not template.has_marker
         self.w = Writer(template.doc, template.look, template.at)
         self.subscriptions = evidence.run["subscriptions"]
         self.multi = len(self.subscriptions) > 1
@@ -149,14 +161,18 @@ class _Report:
         self.results = {id: self._result(id) for id in catalog.entries}
         self.missing = [id for id, (result, _) in self.results.items() if result == NOT_ASSESSED]
         self.partly = [id for id, (result, _) in self.results.items()
-                       if result not in (NOT_ASSESSED, LEFT_OUT) and self._gaps(id)]
+                       if result not in (NOT_ASSESSED, LEFT_OUT) and unread(id, evidence)]
+        self.cut = cut_subscriptions(evidence)
+        self.cut_shown = bool(self.cut) and any(i.source == CPU_CHECK for i in self.items.values())
+        self.cut_note = (f"lists at most {evidence.run['parameters']['cpuTopNPerSubscription']} virtual "
+                         "machines for each subscription, the busiest ones, so more may be affected.")
         self.long: list[_Listing] = []  # the tables for Appendix C
 
     def write(self) -> None:
         if self.own_cover:
             self.cover()
         self.w.text("Contents", HC_HEADING)
-        self.w.field(r'TOC \o "1-2" \h \z \t "HC Appendix,1"')
+        self.w.field(r'TOC \o "1-2" \h \z \u')  # \u brings in the appendices, by the level of their style
         self.document_control()
         self.executive_summary()
         self.introduction()
@@ -178,7 +194,7 @@ class _Report:
         titles = PRESENTATION["referenceTitles"]
         return _Item(
             id, entry.title, entry.section, finding.severity,
-            affected(check, entry) + (f", {len(accepted)} accepted" if accepted else ""),
+            affected(check, entry, self.evidence) + (f", {len(accepted)} accepted" if accepted else ""),
             ", ".join(control), entry.ncsc, [entry.justification], finding,
             # A title of Microsoft's ends with the name of the product.
             [(titles.get(url, url).rsplit(" - ", 1)[0], url) for url in entry.references], "Microsoft guidance: ",
@@ -188,7 +204,8 @@ class _Report:
         source, check, shown, count = "", None, [], finding.affected
         if finding.query:
             source, check = finding.query.source, consultant_check(id, finding, self.evidence)
-            count, shown = affected(check, self.catalog.entries[source]), columns(source, self.multi)
+            count = affected(check, self.catalog.entries[source], self.evidence)
+            shown = columns(source, self.multi)
             if finding.query.columns:
                 known = {c.field: c for c in columns(source, True)}
                 wanted = list(finding.query.columns)
@@ -199,26 +216,18 @@ class _Report:
                      f"NCSC {', '.join(finding.ncsc)}" if finding.ncsc else "", finding.ncsc, [finding.why], finding,
                      [(r.title, r.url) for r in finding.references], "References: ", source, check, shown)
 
-    def _gaps(self, id: str) -> list[tuple[str, str]]:
-        check = self.evidence.checks.get(id)
-        return unread(check, self.evidence) if check else []
-
     def _result(self, id: str) -> tuple[str, str]:
         """The result of a check and what it affects. Nothing that was not read counts as passed."""
         entry, check = self.catalog.entries[id], self.evidence.checks.get(id)
         if id in self.items:
             return FINDING, self.items[id].affected
-        if check and check.status == "Info" and (check.rows or not check.not_assessed):
-            return LIST_ONLY, f"{len(check.rows) or 'None'} listed"
         if unassessed(check):
             return NOT_ASSESSED, ""
+        if check.status == "Info":
+            return LIST_ONLY, f"{len(check.rows) or 'None'} listed"
         if check.status == "NotApplicable":
             return NOTHING_TO_ASSESS, ""
-        if check.status == "Fail":
-            return LEFT_OUT, affected(check, entry)
-        # With its unit alone, affected() counts places: "0 of 9 key vaults", not "0 objects in ...".
-        count = affected(check, tuple(PRESENTATION["checks"][id]["unit"]))
-        return PASSED, f"None{count[1:]}" if count.startswith("0 of ") else "None"
+        return LEFT_OUT if check.status == "Fail" else PASSED, affected(check, entry, self.evidence)
 
     def _quiet(self, ids: list[str]) -> str:
         """What to say about checks that have no finding in the report."""
@@ -236,7 +245,15 @@ class _Report:
         value = row.values.get(name)
         if name == "SubscriptionName" and not value:
             value = subscription_name(row.subscription_id, self.evidence)
-        return display(source, name, value, self.evidence, row)
+        return Unlinked(display(source, name, value, self.evidence, row))
+
+    def _note(self, source: str, check: Check) -> Note:
+        """What to say with a table that may not show everything."""
+        def note(table: str) -> str:
+            parts = [f"The collector could not read everything, so items may be missing from {table}. Appendix B lists "
+                     "what it could not read."] if check.not_assessed else []
+            return " ".join(parts + ([f"The collector {self.cut_note}"] if source == CPU_CHECK and self.cut else []))
+        return note
 
     # ---------- blocks
 
@@ -250,14 +267,19 @@ class _Report:
             self.w.text(caption, HC_CAPTION)
         self.w.table(headers, rows, weights, title=title, **options)
 
-    def _listing(self, title: str, headers, rows, weights, caption: str = "", moved: str = "", note: str = "") -> None:
+    def _listing(self, title: str, headers, rows, weights, caption: str = "", moved: str = "",
+                 note: Note = _no_note) -> None:
         """A table from the evidence: here when it is short, and in Appendix C when it is long."""
         if len(rows) <= BODY_ROWS:
             self._table(title, headers, rows, weights, caption or title)
-        else:
-            self.long.append(_Listing(title, headers, rows, weights, note))
-            self.w.text(moved or f'The table "{title}" has {len(rows)} rows and is in Appendix C.', HC_NOTE)
-        self._text(note, style=HC_NOTE)
+            self._text(note(HERE), style=HC_NOTE)
+            return
+        self.long.append(_Listing(title, headers, rows, weights, note))
+        self.w.text(moved or f'The table "{title}" has {len(rows)} rows and is in Appendix C.', HC_NOTE)
+        if note(THERE):  # on the same page as the line above
+            Paragraph(self.w.added[-1], None).paragraph_format.keep_with_next = True
+            self._text(note(THERE), style=HC_NOTE)
+            Paragraph(self.w.added[-1], None).paragraph_format.keep_together = True
 
     def _evidence(self, source: str, rows: list[Row], shown: list[Column], title: str, **options) -> None:
         cells = [[self._cell(source, c.field, row) for c in shown] for row in rows]
@@ -267,8 +289,13 @@ class _Report:
 
     def cover(self) -> None:
         document, client = self.engagement.document, self.engagement.client
+        if self.logo:
+            self.w.text("", HC_COVER_DETAIL)
+            Paragraph(self.w.added[-1], None).add_run()._r.append(
+                cover_logo(self.w.doc, self.logo, self.engagement.consultancy_name))
+            Paragraph(self.w.added[-1], None).paragraph_format.space_after = Pt(24)
         self.w.text(document.title, HC_COVER_TITLE)
-        Paragraph(self.w.added[-1], None).paragraph_format.space_before = Twips(self.w.text_height // 4)
+        Paragraph(self.w.added[0], None).paragraph_format.space_before = Twips(self.w.text_height // 4)
         self.w.text(client.name, HC_COVER_SUBTITLE)
         self.w.added[-1].pPr.append(parse_xml(
             f'<w:pBdr {nsdecls("w")}><w:bottom w:val="single" w:sz="18" w:space="14" w:color="{self.look.accent}"/>'
@@ -312,16 +339,25 @@ class _Report:
                     [*rows, ["Total", *total]], [7.4, 2.2, 2.2, 2.2, 2.6], "Findings by area", center=(1, 2, 3, 4),
                     total=True)
         missing, partly = ([id for id in ids if id in self._checks()] for ids in (self.missing, self.partly))
-        if missing or partly:
-            self.w.text(f"These numbers may not be complete. Checks not assessed: {len(missing)}. Checks read only in "
-                        f"part: {len(partly)}. Appendix B gives the reasons.", HC_NOTE)
+        lists = [i.id for i in self.items.values()  # a finding on a check that was read in part is in partly
+                 if i.id not in self.catalog.entries and i.source not in self._checks() and i.check
+                 and i.check.not_assessed]
+        doubts = [f"Checks not assessed: {len(missing)}. Checks read only in part: {len(partly)}."
+                  ] if missing or partly else []
+        doubts += [f"Findings on a list that was read only in part: {', '.join(lists)}."] if lists else []
+        doubts += [f"{CPU_CHECK} lists only the busiest virtual machines, so more may be affected."
+                   ] if self.cut_shown else []
+        if doubts:
+            self.w.text(f"These numbers may not be complete. {' '.join(doubts)} Appendix B gives the reasons.", HC_NOTE)
+        left_out = [result for result, _ in self.results.values()].count(LEFT_OUT)
+        if left_out:
+            self.w.text(("1 check failed and is" if left_out == 1 else f"{left_out} checks failed and are")
+                        + " not in this report. See Appendix B.", HC_NOTE)
         if self.findings.priorities:
             self.w.heading("What to fix first", 3)
             texts = []
             for priority in self.findings.priorities:
-                text = priority.text.strip()
-                text += "" if text.endswith((".", "!", "?")) else "."
-                texts.append(text + (f" See {_join(priority.checks)}." if priority.checks else ""))
+                texts.append(_sentence(priority.text) + (f" See {_join(priority.checks)}." if priority.checks else ""))
             self.w.numbered(texts, frozenset(name for name in self.names if any(name in t for t in texts)))
 
     def introduction(self) -> None:
@@ -330,9 +366,9 @@ class _Report:
         self.w.heading("Purpose and scope", 2)
         what = (f"{len(self.subscriptions)} Azure subscriptions compare" if len(self.subscriptions) != 1
                 else f"the Azure subscription {self.subscriptions[0]['name']} compares")
-        self.w.text(f"This report shows how {what} with {checks} checks for governance, compute, storage, networking, "
-                    "backup, identity and security. It lists what does not meet a check, why that matters and what to "
-                    "do about it.")
+        self.w.text(Unlinked(f"This report shows how {what} with {checks} checks for governance, compute, storage, "
+                             "networking, backup, identity and security. It lists what does not meet a check, why "
+                             "that matters and what to do about it."))
         self.w.text("The report covers only what those checks read. It is not a penetration test, a cost review or a "
                     "full audit. Appendix B lists every check with its result.")
         self._bullets("In scope", engagement.included)
@@ -356,9 +392,10 @@ class _Report:
     def method(self, tool: str) -> None:
         run, plural = self.evidence.run, "s" if len(self.subscriptions) != 1 else ""
         exception = any(i.check is None for i in self.items.values())
-        self.w.text(f"The {tool} PowerShell module read the subscription{plural} and wrote the results to an evidence "
-                    "file. The module only reads, so it changed nothing in Azure. The numbers in the tables of this "
-                    "report come from that file"
+        self.w.text(f"The evidence comes from the {tool} PowerShell module, called the collector in this report. It "
+                    f"read the subscription{plural} and wrote the results to an evidence file. The collector only "
+                    "reads, so it changed nothing in Azure. The numbers in the tables of this report come from that "
+                    "file"
                     + (", except in a finding that says it is an observation by the consultant." if exception else "."))
         if any(id not in self.catalog.entries for id in self.items):
             self.w.text("Findings whose ID starts with CON were added by the consultant. No check in the catalog "
@@ -367,24 +404,20 @@ class _Report:
         if self.multi and subscriptions and len(subscriptions.rows) == len(self.subscriptions):
             shown = f"{len(self.subscriptions)}, listed in the section {self.catalog.entries['GOV-001'].section}"
         else:
-            shown = [f"{s['name']} ({s['id']})" for s in self.subscriptions]
+            shown = [Unlinked(f"{s['name']} ({s['id']})") for s in self.subscriptions]
         started = datetime.fromisoformat(run["startedUtc"].replace("Z", "+00:00"))
-        parameters = run["parameters"]
+        parameters, limit = run["parameters"], run["parameters"]["cpuTopNPerSubscription"]
         rows = [["Subscriptions" if plural else "Subscription", shown],
                 ["Collector", f"{tool} {self.evidence.tool['version']}"],
-                 ["Check catalog", self.evidence.catalog_version],
-                 ["Run started", f"{format_date(started)}, {started:%H:%M} UTC"],
-                 ["Tenant ID", run["tenantId"]], ["Run by", run["executedBy"]],
-                 ["Required tags", ", ".join(parameters["requiredTags"]) or "None given"],
-                 ["High CPU threshold", f"{parameters['cpuHighThresholdPercent']}%, with at most "
-                                        f"{parameters['cpuTopNPerSubscription']} virtual machines listed for each "
-                                        "subscription"]]
-        if self._production_only():
+                ["Check catalog", self.evidence.catalog_version],
+                ["Run started", f"{format_date(started)}, {started:%H:%M} UTC"],
+                ["Tenant ID", run["tenantId"]], ["Run by", Unlinked(run["executedBy"])],
+                ["Required tags", Unlinked(", ".join(parameters["requiredTags"]) or "None given")],
+                ["High CPU threshold", f"{parameters['cpuHighThresholdPercent']}%"
+                 + (f", with at most {limit} virtual machines listed for each subscription" if limit > 0 else "")]]
+        if production_only(self.evidence):
             rows.append(["Management locks", "Checked on production resource groups only"])
         self._table("How the evidence was collected", ["Item", "Value"], rows, [4.4, 12.2])
-
-    def _production_only(self) -> bool:
-        return bool((self.evidence.run["criteria"] or {}).get("production"))
 
     def _resources(self) -> list[list[str]]:
         rows = []
@@ -394,7 +427,7 @@ class _Report:
                 count = len(check.rows) if check.evaluated is None else check.evaluated
             if check is None or check.status == "NotAssessed" or check.not_assessed:
                 count = f"At least {count}" if count else "Not known"
-            if id == "GOV-002" and self._production_only():
+            if id == LOCK_CHECK and production_only(self.evidence):
                 name = "Production resource groups"
             rows.append([name, count])
         return rows
@@ -435,7 +468,7 @@ class _Report:
         self.w.text("Some resource groups appear in three or more findings. Start with the groups at the top of the "
                     "table. Findings that apply to a whole subscription are not counted.")
         self._by_subscription("Where the findings meet", ["Resource group", "Findings", red, "Which findings"],
-                              [(g.subscription, [g.name, len(g.finding_ids), g.red, ", ".join(g.finding_ids)])
+                              [(g.subscription, [Unlinked(g.name), len(g.finding_ids), g.red, ", ".join(g.finding_ids)])
                                for g in groups], [5.6, 1.8, 1.4, 7.8], caption="Resource groups with the most findings")
 
     def _by_subscription(self, title: str, headers: list, rows: list[tuple[str, list]], weights: list,
@@ -444,15 +477,15 @@ class _Report:
         cells = [row for _, row in rows]
         if self.multi:
             headers, weights = ["Subscription", *headers], [3.5, *weights]
-            cells = [[subscription_name(id, self.evidence), *row] for id, row in rows]
+            cells = [[Unlinked(subscription_name(id, self.evidence)), *row] for id, row in rows]
         self._listing(title, headers, cells, weights, **options)
 
     def accepted_exceptions(self) -> None:
         rows = []
         for item in self.worst_first:
             for risk, row in item.accepted:
-                fields = [columns(item.id, False)[0].field, *ITEM_FIELDS]
-                name = [self._cell(item.id, f, row) for f in fields if row.values.get(f)]
+                name = [self._cell(item.id, columns(item.id, False)[0].field, row)]
+                name += [self._cell(item.id, f, row) for f in ITEM_FIELDS if row.values.get(f)]
                 name += [self._cell(item.id, "SubscriptionName", row)] if self.multi else []
                 rows.append([item.id, list(dict.fromkeys(name)), risk.reason, risk.accepted_by,
                              format_date(risk.review_date)])
@@ -466,7 +499,7 @@ class _Report:
 
     def not_confirmed(self) -> None:
         questions = self.findings.open_questions
-        if not (questions or self.missing or self.partly):
+        if not (questions or self.missing or self.partly or self.cut_shown):
             return
         self.w.heading("What this report could not confirm", 2)
         if questions:
@@ -480,6 +513,8 @@ class _Report:
         if self.partly:
             self.w.text(f"Read only in part: {', '.join(self.partly)}. There may be more to find than the "
                         "report lists.")
+        if self.cut_shown:
+            self.w.text(f"{CPU_CHECK} {self.cut_note}")
         if self.missing or self.partly:
             self.w.text("Appendix B gives the reasons.")
 
@@ -496,7 +531,7 @@ class _Report:
             if check and check.rows:
                 self._evidence(id, check.rows, columns(id, self.multi),
                                LIST_TITLES.get(id, self.catalog.entries[id].title),
-                               note=INCOMPLETE if check.not_assessed else "")
+                               note=self._note(id, check))
         if section == "Business Continuity":
             self.recovery()
         for item in self.items.values():
@@ -510,20 +545,24 @@ class _Report:
                 self.w.text("The collector could not read the storage accounts, so there is no table of recovery "
                             "settings.", HC_NOTE)
             return
-        notes = []
-        if storage.not_assessed:
-            places = dict.fromkeys(subscription_name(gap["subscriptionId"], self.evidence)
-                                   for gap in storage.not_assessed)
-            notes.append(f"The collector could not read everything about storage in {_join(list(places))}. Accounts "
-                         "there may be missing from this table.")
-        if any(row.lock == NOT_CHECKED for row in rows):
-            notes.append(f'"{NOT_CHECKED}" means that this health check does not know whether the group has a '
-                         "management lock.")
+        places = list(dict.fromkeys(subscription_name(gap["subscriptionId"], self.evidence)
+                                    for gap in storage.not_assessed))
+
+        def note(table: str) -> str:
+            notes = [f"The collector could not read everything about storage in {_join(places)}. Accounts there may be "
+                     f"missing from {table}."] if places else []
+            if any(row.soft_delete == UNKNOWN for row in rows):
+                notes.append(f'"{UNKNOWN}" means that the collector could not read the soft delete setting.')
+            if any(row.lock == NOT_CHECKED for row in rows):
+                notes.append(f'"{NOT_CHECKED}" means that the collector did not find out whether the group has a '
+                             "management lock.")
+            return Unlinked(" ".join(notes))
+
         self._by_subscription(
             "Recovery settings of each storage account",
             ["Storage account", "Resource group", "Copies kept in", "Soft delete", "Lock on group"],
-            [(r.subscription_id, [r.account, r.resource_group, r.copies, r.soft_delete, r.lock]) for r in rows],
-            [4.6, 5, 2.8, 2.2, 2], note=" ".join(notes))
+            [(r.subscription_id, [Unlinked(r.account), Unlinked(r.resource_group), r.copies, r.soft_delete, r.lock])
+             for r in rows], [4.6, 5, 2.8, 2.2, 2], note=note)
 
     def finding(self, item: _Item) -> None:
         self.w.heading(item.title, 2, bookmark=item.id)
@@ -542,15 +581,11 @@ class _Report:
             self._evidence(item.source, item.check.rows, item.columns, f"{item.id}: {item.title}",
                            caption="Evidence from the collector",
                            moved=f"The {len(item.check.rows)} affected items are listed in Appendix C.",
-                           note=INCOMPLETE if item.check.not_assessed else "")
+                           note=self._note(item.source, item.check))
         if item.accepted:
             self.w.text(f"Accepted: {len(item.accepted)} of the {len(item.check.rows)} items. The section \"Accepted "
                         "exceptions\" gives the reasons and the review dates.", HC_NOTE)
-        try:
-            self.w.source_links(item.links, item.links_label)
-        except ValueError as e:
-            raise InputError(f"Findings file: {item.id} references: {e}. Write the whole address, starting with "
-                             "https://.") from e
+        self.w.source_links(item.links, item.links_label)
 
     # ---------- the appendices
 
@@ -586,16 +621,19 @@ class _Report:
                     "shares. It does not show whether soft delete is on for blobs.")
         if any(id not in self.catalog.entries for id in self.items):
             self.w.text("Findings added by the consultant are not checks, so they are not in this table.")
+        if self.cut:
+            reached = "1 subscription" if self.cut == 1 else f"{self.cut} subscriptions"
+            self.w.text(f"{CPU_CHECK} {self.cut_note} The list reached that limit in {reached}.")
+        if production_only(self.evidence):
+            self.w.text(f"{LOCK_CHECK} covers production resource groups only, as the criteria file asked. The "
+                        "collector did not check other resource groups for locks.")
         rows, reasons = [], []
         for id, (result, count) in self.results.items():
-            gaps = self._gaps(id)
-            if result == NOT_ASSESSED and not gaps:
-                gaps = [("The whole check", "No reason is given." if id in self.evidence.checks
-                         else "The check is not in the evidence file.")]
-            elif gaps and result != NOT_ASSESSED:
+            gaps = unread(id, self.evidence)
+            if gaps and result != NOT_ASSESSED:
                 result += ", read in part"
             rows.append([id, self.catalog.entries[id].title, result, count])
-            reasons += [[id, what, shortened(why, 300)] for what, why in gaps]
+            reasons += [[id, Unlinked(what or "The whole check"), Unlinked(shortened(why, None))] for what, why in gaps]
         self._table("Check coverage", ["ID", "Check", "Result", "Affected"], rows, [1.9, 7.6, 3, 4.1])
         if reasons:
             self._table("What could not be read", ["ID", "Not read", "Reason"], reasons, [1.9, 5.7, 9],
@@ -609,4 +647,4 @@ class _Report:
         for listing in self.long:
             self.w.heading(listing.title, 3)
             self._table(listing.title, listing.headers, listing.rows, listing.weights)
-            self._text(listing.note, style=HC_NOTE)
+            self._text(listing.note(HERE), style=HC_NOTE)

@@ -5,6 +5,7 @@ and _runs, so that it is cleaned and escaped in one place.
 """
 import math
 import re
+from itertools import accumulate
 from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
 
@@ -16,7 +17,7 @@ from docx.shared import RGBColor
 
 from .brand import (HC_APPENDIX, HC_NOTE, HC_SEVERITY, HC_TABLE_HEADER, HC_TABLE_TEXT, Look, _level, _size, _stories,
                     _Styles)
-from .clean import PPR, SECTPR, TBL, P, W, find, is_on, number, one_line, q
+from .clean import PPR, SECTPR, TBL, P, W, find, is_on, is_web_address, number, one_line, q
 
 LINE = "C9D1DB"  # between the rows of a table
 TOTAL_LINE = "6B7380"  # above a total row
@@ -24,6 +25,10 @@ TOTAL_LINE = "6B7380"  # above a total row
 SHORT_TABLE = 12  # rows; a table this short stays on one page
 CELL_MARGIN = 100  # left and right, in twentieths of a point
 CHARACTER = 0.62  # the width of a character for each point of its size, wide fonts and bold included
+NARROW, WIDE, CAPITAL = 0.4, 0.95, 0.75  # the same for some characters, see _word_width
+# Word can leave a thin white line between two header cells. It does when their edge, measured from the left
+# edge of the page, is 12 twentieths of a point more than a multiple of 24, and not on a multiple (measured in Word).
+GRID = 24
 LINE_HEIGHT = 1.5  # of a table's text, in font sizes, with a part of the space between paragraphs
 AFTER_TABLE = 160  # space before the text that follows a table, in twentieths of a point
 FIELD_PLACEHOLDER = "Update this field to fill it in."
@@ -33,7 +38,12 @@ _ID = re.compile(rf"(?<![\w-]){_ONE_ID}")
 _IDS = re.compile(rf"(?<![\w-]){_ONE_ID}(?:/{_ONE_ID})*")  # such as a pair, STG-001/STG-003
 _EXTENSION = re.compile(r"\.[^\W_]")  # after an ID, it makes a file name
 _APPENDIX = re.compile(r"(?<![\w-])Appendix [A-Z](?![\w-])")
+_BREAK = re.compile(r"\s+|(?<=-)")  # where Word can start a new line
 _PENDING = "?"  # starts the anchor of a link that finish() decides; no bookmark name can hold it
+
+
+class Unlinked(str):
+    """Text from the evidence. "STG-001" in it is part of a name, so it never becomes a link."""
 
 
 def _clean(value) -> str:
@@ -60,6 +70,7 @@ def _runs(value, bold: frozenset = frozenset(), links: bool = False, strong: boo
     special.sort()
     spans = [(start, end, False, target) for start, end, target in special]  # the flag is for bold
     names = sorted(filter(None, map(_clean, bold)), key=len, reverse=True)
+    links = links and not isinstance(value, Unlinked)
     if names:
         pattern = re.compile(rf"(?<![\w-])(?:{'|'.join(map(re.escape, names))})(?![\w-])")
         between = zip([0, *(end for _, end, _ in special)], [*(start for start, _, _ in special), len(text)])
@@ -95,6 +106,40 @@ def _paragraph(style: str, content: str, keep: bool = False, numbering: tuple | 
         properties += f'<w:numPr><w:ilvl w:val="{numbering[0]}"/><w:numId w:val="{numbering[1]}"/></w:numPr>'
     properties += '<w:jc w:val="center"/>' if centre else ""
     return f"<w:p><w:pPr>{properties}</w:pPr>{content}</w:p>"
+
+
+def _word_width(word: str) -> float:
+    """An estimate in font sizes, for the wider of the usual fonts."""
+    return sum(NARROW if c in "fijlrtI.,:;'|!()[]/-" else WIDE if c in "mwMW@%" else CAPITAL if c.isupper()
+               else CHARACTER for c in word)
+
+
+def _room(needed: list[int], wanted: list[int], total: int) -> list[int]:
+    """The minimum width of each column: all that it wants, or, when that is too much, as much as
+    leaves the others what they want. So only the longest names break. All are multiples of GRID."""
+    for most in range(total // GRID * GRID, -1, -GRID):
+        found = [max(least, min(want, most)) for least, want in zip(needed, wanted)]
+        if sum(found) <= total - 2 * GRID:  # the first and the last column lose up to one GRID each
+            return found
+    return needed
+
+
+def _snapped(widths: list[int], minimum: list[int], left: int) -> list[int]:
+    """The widths with the edges between columns on multiples of GRID from the left edge of the page.
+    `left` is where the table starts."""
+    total, edges = sum(widths), list(accumulate(widths))[:-1]
+    if sum(minimum) > total - 2 * GRID:
+        minimum = [GRID] * len(widths)
+
+    def at_least(edge: int) -> int:
+        return -(-(left + edge) // GRID) * GRID - left
+
+    before, after = 0, total
+    for i, edge in enumerate(edges):
+        edges[i] = before = max(at_least(edge - GRID // 2), at_least(before + minimum[i]))
+    for i in reversed(range(len(edges))):
+        edges[i] = after = min(edges[i], (left + after - minimum[i + 1]) // GRID * GRID - left)
+    return [end - start for start, end in zip([0, *edges], [*edges, total])]
 
 
 def _widths(weights, minimum: list[int], total: int) -> list[int]:
@@ -196,9 +241,9 @@ class Writer:
         found, seen = [], set()
         for title, url in pairs:
             title = _clean(title).strip() or url
-            parts = urlsplit(url)
-            if parts.scheme not in ("http", "https") or not parts.netloc or not url.isprintable() or " " in url:
+            if not is_web_address(url):
                 raise ValueError(f"not a web address: {url!r}")
+            parts = urlsplit(url)
             address = parts._replace(netloc=parts.netloc.lower(), path=parts.path.rstrip("/")).geturl()
             if address not in seen:
                 found.append((title, url))
@@ -227,7 +272,8 @@ class Writer:
             for row in rows:
                 if row[severity_col] not in (None, "", *severity):
                     raise ValueError(f"the table {title} has the unknown severity {row[severity_col]!r}")
-        widths = _widths(weights, self._minimum(headers, rows, severity_col), self.look.text_width)
+        minimum = _room(*self._minimum(headers, rows, severity_col), self.look.text_width)
+        widths = _snapped(_widths(weights, minimum, self.look.text_width), minimum, self._left())
         styles = {name: self._style(name) for name in (HC_TABLE_TEXT, HC_TABLE_HEADER, HC_SEVERITY)}
         short = len(rows) <= SHORT_TABLE
 
@@ -300,21 +346,29 @@ class Writer:
         self._before_table()
         self._add(f"<w:tbl><w:tblPr>{properties}</w:tblPr><w:tblGrid>{grid}</w:tblGrid>{''.join(out)}</w:tbl>")
 
-    def _minimum(self, headers: list, rows: list, severity_col: int | None) -> list[int]:
-        """The width each column needs for the longest word of its header, for a check ID and for a
-        severity label, so that none of these breaks. Estimated, as the font is the company's."""
-        found = []
+    def _minimum(self, headers: list, rows: list, severity_col: int | None) -> tuple[list[int], list[int]]:
+        """Two widths for each column. What it needs, so that no word of its header, check ID or severity
+        label breaks, and what it wants, so that no other word breaks either. Estimated, as the font is
+        the company's."""
+        needed, wanted = [], []
+
+        def width(words: set) -> int:
+            longest = max(map(_word_width, words), default=1) * self._size() * 20 + 2 * CELL_MARGIN
+            return math.ceil(longest / GRID) * GRID
+
         for i, header in enumerate(headers):
-            words = _clean(header).split()
+            words, others = set(_clean(header).split()), set()
             for row in rows:
                 if i == severity_col:
-                    words += _clean(self.look.severity[row[i]][0]).split() if row[i] else []
+                    words.update(_clean(self.look.severity[row[i]][0]).split() if row[i] else [])
                 else:
                     for value in row[i] if isinstance(row[i], (list, tuple)) else [row[i]]:
-                        words += _ID.findall(_clean(value))
-            longest = max(map(len, words), default=1)
-            found.append(round(longest * self._character_width()) + 2 * CELL_MARGIN)
-        return found
+                        text = _clean(value)
+                        words.update(_ID.findall(text))
+                        others.update(_BREAK.split(text))
+            needed.append(width(words))
+            wanted.append(width(words | others))
+        return needed, wanted
 
     def _size(self) -> float:
         """The font size of the text in tables, in points."""
@@ -324,12 +378,25 @@ class Writer:
         """An estimate for the text of a table, in twentieths of a point."""
         return self._size() * 20 * CHARACTER
 
-    def _text_height(self) -> int:
-        """Between the top and bottom margins of the section that the report goes into."""
+    def _section(self):
+        """The setup of the section that the report goes into."""
         element = self.at
         while element.tag != SECTPR:  # a section ends in its last paragraph, or at the end of the body
             own = find(element, "w:pPr/w:sectPr")
             element = own if own is not None else element.getnext()
+        return element
+
+    def _left(self) -> int:
+        """Where the text, and so each table, starts, from the left edge of the page."""
+        margins = find(self._section(), "w:pgMar")
+        if margins is None:
+            return 1440
+        gutter = 0 if is_on(find(self.doc.settings.element, "w:gutterAtTop")) else number(margins.get(q("w:gutter")))
+        return number(margins.get(q("w:left")), 1440) + gutter
+
+    def _text_height(self) -> int:
+        """Between its top and bottom margins."""
+        element = self._section()
         size, margins = find(element, "w:pgSz"), find(element, "w:pgMar")
         height = 15840 if size is None else number(size.get(q("w:h")), 15840)
         for side in ("top", "bottom"):  # a negative margin is one that the header cannot push

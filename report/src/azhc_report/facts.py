@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -14,7 +15,7 @@ NOT_ASSESSED = "Not assessed"
 NOTHING_TO_ASSESS = "Nothing to assess"
 SEVERITY_ORDER = ("Red", "Amber", "Green")
 HOT_GROUP_MINIMUM = 3
-_RAN = ("Fail", "Pass", "NotApplicable")
+CPU_CHECK, LOCK_CHECK = "CMP-005", "GOV-002"  # the checks whose counts depend on how the collection was set up
 
 REGIONS = {
     "australiacentral": "Australia Central", "australiacentral2": "Australia Central 2",
@@ -86,16 +87,16 @@ class RecoveryRow:
     lock: str  # "Yes", "No" or "Not checked"
 
 
-def shortened(text: str, limit: int = 500) -> str:
-    """Text from outside as one printable line, without the dashes that the report may not use."""
+def shortened(text: str, limit: int | None = 500) -> str:
+    """Text from outside as one printable line, without the dashes that the report may not use. None: any length."""
     text = " ".join(text.replace("\u2013", "-").replace("\u2014", "-").split())
     text = "".join(c for c in text if c.isprintable())
-    return text if len(text) <= limit else text[:limit - 3] + "..."
+    return text if limit is None or len(text) <= limit else text[:limit - 3] + "..."
 
 
 def unassessed(check: Check | None) -> bool:
     """Whether what a check found is not known: it did not run, or it found nothing and did not read all."""
-    return check is None or check.status not in _RAN or (not check.rows and bool(check.not_assessed))
+    return check is None or check.status == "NotAssessed" or (not check.rows and bool(check.not_assessed))
 
 
 def subscription_name(id: str, evidence: Evidence) -> str:
@@ -104,10 +105,30 @@ def subscription_name(id: str, evidence: Evidence) -> str:
     return names.get(id.lower()) or id or "the tenant"
 
 
-def unread(check: Check, evidence: Evidence) -> list[tuple[str, str]]:
-    """What a check could not read, and the reason. Each pair once."""
-    return list(dict.fromkeys((f"{gap['scope']} in {subscription_name(gap['subscriptionId'], evidence)}", gap["reason"])
-                              for gap in check.not_assessed))
+def unread(id: str, evidence: Evidence) -> list[tuple[str, str]]:
+    """What a check could not read, and the reason. Each pair once. The first is empty for a check that
+    was not assessed at all and has no gaps."""
+    check = evidence.checks.get(id)
+    if check and check.not_assessed:
+        return list(dict.fromkeys((f"{gap['scope']} in {subscription_name(gap['subscriptionId'], evidence)}",
+                                   gap["reason"]) for gap in check.not_assessed))
+    if unassessed(check):
+        return [("", "No reason is given." if check else "The check is not in the evidence file.")]
+    return []
+
+
+def production_only(evidence: Evidence) -> bool:
+    """Whether a criteria file limited the check for locks to production resource groups."""
+    return bool((evidence.run.get("criteria") or {}).get("production"))
+
+
+def cut_subscriptions(evidence: Evidence) -> int:
+    """In how many subscriptions the list of CPU_CHECK is as long as the collection allows. The collector
+    then keeps the busiest machines and does not say that it left some out."""
+    check, limit = evidence.checks.get(CPU_CHECK), evidence.run["parameters"]["cpuTopNPerSubscription"]
+    if check is None or limit <= 0 or len(check.rows) == check.evaluated:  # no limit, or all machines are listed
+        return 0
+    return sum(count >= limit for count in Counter(r.subscription_id.lower() for r in check.rows).values())
 
 
 def _count(number: int, unit) -> str:
@@ -125,14 +146,19 @@ def _out_of(number: int, total: int | None, unit) -> str:
     return f"{number} of {_count(total, unit)}"
 
 
-def affected(check: Check, entry) -> str:
-    """'3 of 9 storage accounts'. `entry` is a CatalogEntry, or a (singular, plural) unit."""
+def affected(check: Check, entry: CatalogEntry, evidence: Evidence) -> str:
+    """'3 of 9 storage accounts', or 'None of 9 storage accounts' for a check that passed. `entry` is the
+    check that the rows come from."""
     if check.status == "NotAssessed":
         return NOT_ASSESSED
     if check.status == "NotApplicable":
         return NOTHING_TO_ASSESS
-    presentation = PRESENTATION["checks"][entry.id] if isinstance(entry, CatalogEntry) else {"unit": entry}
-    unit, row_unit, evaluated = presentation["unit"], presentation.get("rowUnit"), check.evaluated
+    presentation, evaluated = PRESENTATION["checks"][entry.id], check.evaluated
+    unit, row_unit = presentation["unit"], presentation.get("rowUnit")
+    if entry.id == LOCK_CHECK and production_only(evidence):
+        unit = [f"production {name}" for name in unit]
+    if check.status == "Pass":
+        return f"None of {_count(evaluated, unit)}" if evaluated else "None"
     number = len(check.rows)
     total_shown = False
     if row_unit:
@@ -147,7 +173,7 @@ def affected(check: Check, entry) -> str:
         total_shown = _has_total(number, evaluated)
     if check.status == "Fail" and check.not_assessed:
         text += " read" if total_shown else ", others not read"
-    return text
+    return f"At least {text}" if entry.id == CPU_CHECK and cut_subscriptions(evidence) else text
 
 
 def _matches(values: dict, field: str, wanted) -> bool:
@@ -159,7 +185,7 @@ def _matches(values: dict, field: str, wanted) -> bool:
 def consultant_check(check_id: str, finding: ConsultantFinding, evidence: Evidence) -> Check:
     """The rows that a consultant finding's query picks, as a Check.
 
-    Count it with the catalog entry of the source check: affected(result, entries[finding.query.source]).
+    Count it with the catalog entry of the source check: affected(result, entries[finding.query.source], evidence).
     """
     query, field = finding.query, f"Field consultantFindings.{check_id}.evidence"
     if query is None:
@@ -361,7 +387,7 @@ def recovery_table(evidence: Evidence) -> list[RecoveryRow]:
         unread = {n["subscriptionId"].lower() for n in locks.not_assessed}
     # GOV-002 lists only groups without a lock. A group that is not listed has one only if it was checked:
     # the reads worked and no criteria file limited the check to production groups.
-    limited = bool((evidence.run.get("criteria") or {}).get("production"))
+    limited = production_only(evidence)
 
     def lock(subscription: str, group: str) -> str:
         if not group:

@@ -4,12 +4,14 @@ import os
 import sys
 from pathlib import Path
 
-from .brand import open_template
+from .brand import Template, open_template
 from .draft import DraftResult, draft, save
 from .model import (REPO, Brand, InputError, check_versions, load_brand, load_catalog, load_engagement,
                     load_evidence, load_findings)
 from .render import file_name, render, to_bytes
 from .validate import coverage_line, validate
+
+WORD_PATH = 259  # characters: Word does not open a file with a longer path
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -85,9 +87,13 @@ def _build(arguments) -> int:
         return 1
     engagement, brand = inputs[0], inputs[-1]
     path = folder / file_name(engagement)
+    length = len(os.path.abspath(path))
+    if length > WORD_PATH:
+        raise InputError(f"{path}: this path has {length} characters, and Word opens no more than {WORD_PATH}. Give a "
+                         "folder with a shorter path with --out.")
     _refuse_existing(path, arguments.overwrite)
     template = open_template(brand)
-    _show_kept(template.kept, brand, engagement.document.status)
+    _show_kept(template, brand, engagement.document.status)
     save(to_bytes(render(*inputs, template), engagement.document.date), path)
     print(f"Created {path}")
     return 0
@@ -104,12 +110,13 @@ def _refuse_existing(path: Path, overwrite: bool) -> None:
                          "the engagement file.")
 
 
-def _show_kept(kept: list[str], brand: Brand, status: str) -> None:
+def _show_kept(template: Template, brand: Brand, status: str) -> None:
     """What the template brings into the report, so that an old client name in it is noticed."""
+    kept = template.kept
     margins = "".join(t for t in kept if t.startswith(("Header", "Footer"))).replace(" ", "").lower()
     if "{{status}}" not in margins:
         print(f"Warning: the template has no {{{{status}}}} in a header or footer, so its pages do not say {status}.")
-    if brand.logo and "{{logo}}" not in "".join(kept).replace(" ", "").lower():
+    if brand.logo and template.has_marker and "{{logo}}" not in "".join(kept).replace(" ", "").lower():
         print("Warning: the template has no {{logo}}, so the logo of the brand file is not in the report.")
     if brand.template and kept:
         print("Text kept from your template. Check that no old client name is in it:")
@@ -117,15 +124,19 @@ def _show_kept(kept: list[str], brand: Brand, status: str) -> None:
             print(f"  {text}")
 
 
-def _inside_repo(path: Path) -> bool:
-    """Compares folders, not text: Windows has several spellings for one folder."""
-    full = path.resolve()
-    return any(os.path.exists(p) and os.path.samefile(p, REPO) for p in (full, *full.parents))
+def _is_clone(folder: Path) -> bool:
+    """Our own clone, or another clone or worktree. Compares folders, not text: Windows has several
+    spellings for one folder."""
+    if not folder.exists():
+        return False
+    return os.path.samefile(folder, REPO) or (
+        (folder / ".git").exists() and (folder / "src/AzHealthCheck/catalog/checks.json").is_file())
 
 
 def _refuse_clone(path: Path, what: str) -> None:
-    if _inside_repo(path):
-        raise InputError(f"{path}: this is inside the clone of the Azure-HealthCheck repository. The {what} "
+    full = path.resolve()
+    if any(map(_is_clone, (full, *full.parents))):
+        raise InputError(f"{path}: this is inside a clone of the Azure-HealthCheck repository. The {what} "
                          "holds client data, so save it in a folder outside the clone.")
 
 

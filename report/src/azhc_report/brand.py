@@ -12,8 +12,9 @@ from docx import Document
 from docx.document import Document as WordDocument
 from docx.image.exceptions import InvalidImageStreamError, UnexpectedEndOfFileError, UnrecognizedImageError
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
+from docx.oxml import parse_xml
 from docx.oxml.shape import CT_Inline
-from docx.shared import Emu
+from docx.shared import Cm, Emu
 from lxml import etree
 
 from .clean import (P, PPR, RPR, SECTPR, T, TC, TEXT, VAL, W, Cleaned, clean, fields, find, is_on, is_true, kept_text,
@@ -543,12 +544,23 @@ class _Logo:
         measure = find(cell, "w:tcPr/w:tcW") if cell is not None else None
         if measure is not None and measure.get(q("w:type")) == "dxa" and number(measure.get(q("w:w"))) > 300:
             width = min(width, (number(measure.get(q("w:w"))) - 216) * TWIP)
-        height = min(height, width / self.ratio)
+        drawing = self.picture(part, min(height, width / self.ratio))
+        run.append(drawing)
+        return drawing
+
+    def picture(self, part, height: float):
+        """The logo as a drawing for a run in this part, with its height in EMU."""
         inline = CT_Inline.new_pic_inline(self.next_id, part.relate_to(self.image, RT.IMAGE), "Logo",
                                           Emu(int(height * self.ratio)), Emu(int(height)))
         inline.docPr.set("name", f"Object {self.next_id}")
         inline.docPr.set("descr", self.name)
         self.next_id += 1
-        drawing = etree.SubElement(run, q("w:drawing"))
+        drawing = parse_xml(f"<w:drawing {W}/>")
         drawing.append(inline)
         return drawing
+
+
+def cover_logo(doc: WordDocument, path: Path, company: str):
+    """The logo for our own cover, as a drawing: as large as fits in 5 by 2.5 cm."""
+    logo = _Logo(doc, path, company)
+    return logo.picture(doc.part, min(Cm(2.5), Cm(5) / logo.ratio))

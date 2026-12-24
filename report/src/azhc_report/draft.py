@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
-from .facts import SEVERITY_ORDER, consultant_check, fingerprint, shortened, unassessed
+from .facts import SEVERITY_ORDER, consultant_check, fingerprint, shortened, subscription_name, unassessed
 from .model import Catalog, Check, Evidence, InputError, check_versions, load_findings
 from .yamlpatch import CannotPatch, Patch
 
@@ -79,10 +79,9 @@ def _unread_scopes(evidence: Evidence, catalog: Catalog) -> dict[str, tuple]:
                 ids.append(id)
             if gap["reason"] not in reasons:
                 reasons.append(gap["reason"])
-    names = {s["id"].lower(): s["name"] for s in evidence.run["subscriptions"]}
     found = {}
     for (subscription, scope), (written, ids, reasons) in scopes.items():
-        where = f"the subscription {names.get(subscription) or subscription}" if subscription else "the tenant"
+        where = ("the subscription " if subscription else "") + subscription_name(subscription, evidence)
         key = "scope:" + hashlib.sha256(json.dumps([subscription, scope]).encode("ascii")).hexdigest()[:12]
         found[key] = (ids, partial(_scope_question, written, where, reasons=reasons))
     return found

@@ -12,7 +12,7 @@ import zipfile
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 from lxml import etree
 
@@ -111,6 +111,15 @@ _FORBIDDEN = re.compile("[^\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 def one_line(value) -> str:
     """A value that goes into the report: one line, without the characters that XML does not allow."""
     return "" if value is None else _FORBIDDEN.sub("", _BREAKS.sub(" ", str(value)))
+
+
+def is_web_address(url: str) -> bool:
+    """Whether the report can link to it: a whole http or https address without spaces."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and bool(parts.netloc) and url.isprintable() and " " not in url
 
 
 def paragraph_text(paragraph) -> str:
