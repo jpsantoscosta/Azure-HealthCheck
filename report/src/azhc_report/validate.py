@@ -4,7 +4,7 @@ import re
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 
-from .facts import REGIONS, acceptance, consultant_check, fingerprint, one_line, unassessed
+from .facts import REGIONS, acceptance, consultant_check, fingerprint, shortened, unassessed
 from .model import (Brand, Catalog, Check, Engagement, Evidence, Findings, InputError, check_versions)
 
 # The words that docs/writing-style.md says to avoid. A test compares this with the document.
@@ -112,7 +112,7 @@ def _evidence_names(evidence: Evidence) -> set[str]:
             found.update((row.resource_id or "").split("/"))
         for gap in check.not_assessed:
             # Azure's reason is quoted in the question that draft writes, cleaned as draft cleans it.
-            found.update((gap["scope"], gap["reason"], one_line(gap["reason"], 600)))
+            found.update((gap["scope"], gap["reason"], shortened(gap["reason"], 600)))
     # A dash or other punctuation on its own is not a name.
     return {name.strip() for name in found if any(c.isalnum() for c in name)}
 
@@ -471,7 +471,7 @@ class _Validation:
             if status == "NotAssessed" or gaps:
                 reasons = [f"{g['scope']} in {names.get(g['subscriptionId'].lower()) or 'the tenant'}: {g['reason']}"
                            for g in gaps]
-                reason = one_line("; ".join(dict.fromkeys(reasons)), 300) or (
+                reason = shortened("; ".join(dict.fromkeys(reasons)), 300) or (
                     "No reason is given." if check else "The check is not in the evidence file.")
                 state = "was not assessed" if status == "NotAssessed" else "was assessed only in part"
                 self.warnings.add(_FINDING, id, f"{id} {state}. {reason}")

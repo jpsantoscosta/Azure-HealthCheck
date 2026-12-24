@@ -16,7 +16,7 @@ from docx.shared import RGBColor
 
 from .brand import (HC_APPENDIX, HC_NOTE, HC_SEVERITY, HC_TABLE_HEADER, HC_TABLE_TEXT, Look, _level, _size, _stories,
                     _Styles)
-from .clean import PPR, TBL, P, W, find, is_on, number, one_line, q
+from .clean import PPR, SECTPR, TBL, P, W, find, is_on, number, one_line, q
 
 LINE = "C9D1DB"  # between the rows of a table
 TOTAL_LINE = "6B7380"  # above a total row
@@ -24,7 +24,7 @@ TOTAL_LINE = "6B7380"  # above a total row
 SHORT_TABLE = 12  # rows; a table this short stays on one page
 CELL_MARGIN = 100  # left and right, in twentieths of a point
 CHARACTER = 0.62  # the width of a character for each point of its size, wide fonts and bold included
-TALL_ROW = 25  # lines; a row with a taller cell may split, as Word cuts off what does not fit on a page
+LINE_HEIGHT = 1.5  # of a table's text, in font sizes, with a part of the space between paragraphs
 AFTER_TABLE = 160  # space before the text that follows a table, in twentieths of a point
 FIELD_PLACEHOLDER = "Update this field to fill it in."
 
@@ -126,6 +126,7 @@ class Writer:
         self.added = []  # our own elements, so that finish() leaves the template's alone
         self.bookmarks = {}  # our key, such as a check ID, to the name of the bookmark in the file
         self.appendices = 0
+        self.text_height = self._text_height()
         marks = [e for _, root in _stories(doc) for e in root.iter(q("w:bookmarkStart"))]
         self.names = {e.get(q("w:name"), "").lower() for e in marks}
         self.next_bookmark = max((number(e.get(q("w:id"))) for e in marks), default=0) + 1
@@ -230,6 +231,17 @@ class Writer:
         styles = {name: self._style(name) for name in (HC_TABLE_TEXT, HC_TABLE_HEADER, HC_SEVERITY)}
         short = len(rows) <= SHORT_TABLE
 
+        def lines(column: int, value) -> list:
+            return value if isinstance(value, (list, tuple)) else [value]
+
+        # A row may split when a cell takes more than half a page: Word cuts off a row that does not
+        # fit on one, and a row that must stay whole can leave most of the page before it empty.
+        fits = [max(1, int((width - 2 * CELL_MARGIN) / self._character_width())) for width in widths]  # in one line
+        most = self.text_height / (self._size() * 20 * LINE_HEIGHT) / 2
+        splits = [any(sum(max(1, math.ceil(len(_clean(line)) / fits[i])) for line in lines(i, value)) > most
+                      for i, value in enumerate(values) if i != severity_col) for values in rows]
+        together = short and not any(splits)  # Word would move such a table as one, tall row and all
+
         def cell(column: int, content: str, fill: str = "", borders: str = "", middle: bool = False) -> str:
             properties = f'<w:tcW w:w="{widths[column]}" w:type="dxa"/>'
             properties += f"<w:tcBorders>{borders}</w:tcBorders>" if borders else ""
@@ -241,31 +253,32 @@ class Writer:
             properties = ("" if split else "<w:cantSplit/>") + ("<w:tblHeader/>" if header else "")
             return f"<w:tr><w:trPr>{properties}</w:trPr>{''.join(cells)}</w:tr>"
 
-        head = [cell(i, _paragraph(styles[HC_TABLE_HEADER], _runs(value, colour=self.look.accent_text), keep=short,
-                                   centre=i in center or i == severity_col), fill=self.look.accent, middle=True)
-                for i, value in enumerate(headers)]
+        def edges(colour: str, sides: tuple) -> str:
+            return "".join(f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="{colour}"/>' for side in sides)
+
+        # Borders in the fill colour: without them a thin white line can show between coloured cells.
+        around = edges(self.look.accent, ("top", "left", "bottom", "right"))
+        head = [cell(i, _paragraph(styles[HC_TABLE_HEADER], _runs(value, colour=self.look.accent_text),
+                                   keep=short or any(splits), centre=i in center or i == severity_col),
+                     fill=self.look.accent, borders=around, middle=True) for i, value in enumerate(headers)]
         out = [row(head, header=True)]
         for index, values in enumerate(rows):
             last = index == len(rows) - 1
-            keep = short and not last
+            keep = together and not last
             strong = total and last
             top = f'<w:top w:val="single" w:sz="12" w:space="0" w:color="{TOTAL_LINE}"/>' if strong else ""
-            cells, tallest = [], 0
+            cells = []
             for i, value in enumerate(values):
                 if i == severity_col and value:
                     label, fill, colour = severity[value]
-                    edges = "".join(f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="{fill}"/>'
-                                    for side in ("top", "bottom"))
                     content = _paragraph(styles[HC_SEVERITY], _runs(label, colour=colour), keep=keep)
-                    cells.append(cell(i, content, fill=fill, borders=edges, middle=True))
+                    cells.append(cell(i, content, fill=fill, borders=edges(fill, ("top", "bottom")),
+                                      middle=not splits[index]))
                     continue
-                lines = value if isinstance(value, (list, tuple)) else [value]
                 content = "".join(_paragraph(styles[HC_TABLE_TEXT], _runs(line, links=True, strong=strong), keep=keep,
-                                             centre=i in center) for line in lines or [""])
+                                             centre=i in center) for line in lines(i, value) or [""])
                 cells.append(cell(i, content, borders=top))
-                fits = max(1, int((widths[i] - 2 * CELL_MARGIN) / self._character_width()))  # in one line
-                tallest = max(tallest, sum(max(1, math.ceil(len(_clean(line)) / fits)) for line in lines))
-            out.append(row(cells, split=tallest > TALL_ROW))
+            out.append(row(cells, split=splits[index]))
 
         def line(side: str, shown: bool) -> str:
             if not shown:
@@ -301,9 +314,25 @@ class Writer:
             found.append(round(longest * self._character_width()) + 2 * CELL_MARGIN)
         return found
 
+    def _size(self) -> float:
+        """The font size of the text in tables, in points."""
+        return _size(self.styles, [], self.styles.named(HC_TABLE_TEXT))
+
     def _character_width(self) -> float:
         """An estimate for the text of a table, in twentieths of a point."""
-        return _size(self.styles, [], self.styles.named(HC_TABLE_TEXT)) * 20 * CHARACTER
+        return self._size() * 20 * CHARACTER
+
+    def _text_height(self) -> int:
+        """Between the top and bottom margins of the section that the report goes into."""
+        element = self.at
+        while element.tag != SECTPR:  # a section ends in its last paragraph, or at the end of the body
+            own = find(element, "w:pPr/w:sectPr")
+            element = own if own is not None else element.getnext()
+        size, margins = find(element, "w:pgSz"), find(element, "w:pgMar")
+        height = 15840 if size is None else number(size.get(q("w:h")), 15840)
+        for side in ("top", "bottom"):  # a negative margin is one that the header cannot push
+            height -= 1440 if margins is None else abs(number(margins.get(q(f"w:{side}")), 1440))
+        return height
 
     def _indent(self) -> int:
         """Up to Word 2010, a table's indent is measured to its text, and since then to its edge."""

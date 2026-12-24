@@ -84,7 +84,7 @@ class RecoveryRow:
     lock: str  # "Yes", "No" or "Not checked"
 
 
-def one_line(text: str, limit: int = 500) -> str:
+def shortened(text: str, limit: int = 500) -> str:
     """Text from outside as one printable line, without the dashes that the report may not use."""
     text = " ".join(text.replace("\u2013", "-").replace("\u2014", "-").split())
     text = "".join(c for c in text if c.isprintable())
