@@ -27,6 +27,12 @@
         "catalogVersion": {
           "type": "string",
           "pattern": "\\S"
+        },
+        "asked": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
@@ -155,6 +161,9 @@
                     "null"
                   ],
                   "minimum": 0
+                },
+                "fingerprint": {
+                  "type": "string"
                 }
               }
             },
@@ -319,6 +328,33 @@
                   }
                 }
               }
+            },
+            "basis": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "rows",
+                "evaluated"
+              ],
+              "properties": {
+                "rows": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "evaluated": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "fingerprint": {
+                  "type": "string"
+                }
+              }
+            },
+            "recheck": {
+              "type": "boolean"
             }
           }
         }
@@ -362,6 +398,9 @@
             "type": "string"
           },
           "related": {
+            "type": "string"
+          },
+          "draftKey": {
             "type": "string"
           }
         }

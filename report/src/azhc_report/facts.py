@@ -1,4 +1,6 @@
 """Everything that is computed from the evidence."""
+import hashlib
+import json
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -146,6 +148,19 @@ def consultant_check(check_id: str, finding: ConsultantFinding, evidence: Eviden
     # "Fail" makes affected() say when not everything was read, also when no row matches.
     status = source.status if source.status in ("NotAssessed", "NotApplicable") else "Fail"
     return Check(check_id, status, source.evaluated, rows, source.not_assessed)
+
+
+def fingerprint(rows: list[Row]) -> str:
+    """A short hash of which resources the rows are about, whatever their order.
+
+    Numbers are left out: days to expiry or CPU averages change on every run.
+    """
+    found = sorted(
+        json.dumps([r.subscription_id.lower(), (r.resource_id or "").lower(),
+                    {k: v for k, v in r.values.items() if isinstance(v, bool) or not isinstance(v, (int, float))}],
+                   sort_keys=True)
+        for r in rows)
+    return hashlib.sha256("\n".join(found).encode("ascii")).hexdigest()[:12]
 
 
 def columns(check_id: str, multi_subscription: bool) -> list[Column]:

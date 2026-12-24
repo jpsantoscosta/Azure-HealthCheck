@@ -12,9 +12,9 @@ from ruamel.yaml.constructor import DuplicateKeyError, SafeConstructor
 from ruamel.yaml.error import MarkedYAMLError, YAMLError
 
 # The builder runs from a clone of the repository: the catalog and the schemas are read from there.
-_REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[3]
 _PACKAGE = Path(__file__).resolve().parent
-DEFAULT_CATALOG = _REPO / "src" / "AzHealthCheck" / "catalog" / "checks.json"
+DEFAULT_CATALOG = REPO / "src" / "AzHealthCheck" / "catalog" / "checks.json"
 PRESENTATION = json.loads((_PACKAGE / "data" / "presentation.json").read_text(encoding="utf-8"))
 
 
@@ -138,6 +138,7 @@ class Finding:
     observation: list[str]
     recommendation: list[str]
     exceptions: list[AcceptedRisk]
+    fingerprint: str = ""  # basis: which resources the wording was written for
 
 
 @dataclass(frozen=True)
@@ -166,6 +167,11 @@ class ConsultantFinding:
     observation: list[str]
     recommendation: list[str]
     query: EvidenceQuery | None  # "evidence" in the file
+    # With a query, draft writes these, as in Finding. Without one there is nothing to compare.
+    rows: int | None = None
+    evaluated: int | None = None
+    fingerprint: str = ""
+    recheck: bool = False
 
 
 @dataclass(frozen=True)
@@ -223,7 +229,7 @@ def _read_json(path: Path, fix: str):
 
 
 def _schema(name: str) -> dict:
-    return json.loads((_REPO / "schemas" / name).read_text(encoding="utf-8-sig"))
+    return json.loads((REPO / "schemas" / name).read_text(encoding="utf-8-sig"))
 
 
 def _validate(data, schema_name: str, path: Path, fix: str) -> None:
@@ -300,6 +306,13 @@ _Constructor.add_constructor("tag:yaml.org,2002:timestamp", SafeConstructor.cons
 _Constructor.add_constructor("tag:yaml.org,2002:float", _Constructor.typed_float)
 
 
+def yaml_parser() -> YAML:
+    """The parser for every YAML file the builder reads."""
+    yaml = YAML(typ="safe", pure=True)
+    yaml.Constructor = _Constructor
+    return yaml
+
+
 def _read_yaml(path: Path, fix: str):
     try:
         raw = path.read_bytes()
@@ -310,10 +323,8 @@ def _read_yaml(path: Path, fix: str):
     except UnicodeDecodeError as e:
         line = raw[:e.start].count(b"\n") + 1
         raise InputError(f"{path}: line {line}: the file is not UTF-8 text. Save it as UTF-8. {fix}") from e
-    yaml = YAML(typ="safe", pure=True)
-    yaml.Constructor = _Constructor
     try:
-        data = yaml.load(text)
+        data = yaml_parser().load(text)
         _check_keys(data, path, fix)
     except (MarkedYAMLError, DuplicateKeyError) as e:
         mark = e.problem_mark or e.context_mark
@@ -517,13 +528,18 @@ def load_engagement(path: Path) -> Engagement:
         data.get("requirements", []), data.get("assumptions", []))
 
 
+def _numbers(basis: dict) -> tuple[int, int | None]:
+    return int(basis["rows"]), None if basis["evaluated"] is None else int(basis["evaluated"])
+
+
 def _finding(f: dict) -> Finding:
-    evaluated = f["basis"]["evaluated"]
+    rows, evaluated = _numbers(f["basis"])
     return Finding(
-        f["include"], f["severity"], int(f["basis"]["rows"]), None if evaluated is None else int(evaluated),
+        f["include"], f["severity"], rows, evaluated,
         f.get("recheck", False), f.get("observation", []), f.get("recommendation", []),
         [AcceptedRisk(x["resource"], x["reason"], x["acceptedBy"], date.fromisoformat(x["reviewDate"]))
-         for x in f.get("exceptions", [])])
+         for x in f.get("exceptions", [])],
+        f["basis"].get("fingerprint", ""))
 
 
 def _consultant_finding(key: str, f: dict, path: Path, fix: str) -> ConsultantFinding:
@@ -533,11 +549,14 @@ def _consultant_finding(key: str, f: dict, path: Path, fix: str) -> ConsultantFi
         raise InputError(f"{field}: the count comes from the evidence query. Remove affected. {fix}")
     if not query and not affected.strip():
         raise InputError(f"{field}: without an evidence query, say here what is affected. {fix}")
+    basis = f.get("basis")
+    rows, evaluated = _numbers(basis) if basis else (None, None)
     return ConsultantFinding(
         f["title"], f["section"], f["severity"], f.get("include", True), affected, f.get("ncsc", []),
         [Reference(r["title"], r["url"]) for r in f.get("references", [])],
         f.get("why", ""), f.get("observation", []), f.get("recommendation", []),
-        EvidenceQuery(query["from"], query["where"], query.get("columns", [])) if query else None)
+        EvidenceQuery(query["from"], query["where"], query.get("columns", [])) if query else None,
+        rows, evaluated, basis.get("fingerprint", "") if basis else "", f.get("recheck", False))
 
 
 def load_findings(path: Path) -> Findings:

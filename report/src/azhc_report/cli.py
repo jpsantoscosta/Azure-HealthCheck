@@ -1,8 +1,72 @@
 """The azhc-report command."""
 import argparse
+import sys
+from pathlib import Path
+
+from .draft import DraftResult, draft, save
+from .model import REPO, InputError, check_versions, load_catalog, load_evidence
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="azhc-report", description="Builds a Word report from AzHealthCheck evidence.")
-    parser.parse_args(argv)
-    parser.print_help()
+    commands = parser.add_subparsers(dest="command")
+    command = commands.add_parser("draft", help="write or update the findings file from the evidence")
+    command.add_argument("--evidence", type=Path, required=True, help="the .evidence.json file of the collection")
+    command.add_argument("--findings", type=Path, required=True, help="the findings file to write or update")
+    arguments = parser.parse_args(argv)
+    if arguments.command is None:
+        parser.print_help()
+        return 0
+    try:
+        _draft(arguments.evidence, arguments.findings)
+    except InputError as e:
+        print(e, file=sys.stderr)
+        return 2
+    return 0
+
+
+def _draft(evidence_path: Path, findings: Path) -> None:
+    if findings.resolve().is_relative_to(REPO):
+        raise InputError(f"{findings}: this is inside the clone of the Azure-HealthCheck repository. The "
+                         "findings file holds client data, so save it in a folder outside the clone.")
+    evidence, catalog = load_evidence(evidence_path), load_catalog()
+    try:
+        warnings = check_versions(evidence, catalog)
+    except InputError as e:
+        raise InputError(f"{evidence_path}: {e}") from e
+    for warning in warnings:
+        print(f"Warning: {evidence_path}: {warning}")
+    existing = findings if findings.exists() else None
+    result = draft(evidence, catalog, existing)
+    if existing and result.text.encode("utf-8") == findings.read_bytes().removeprefix(b"\xef\xbb\xbf"):
+        print(f"Nothing to change: {findings} already matches this evidence.")
+        return
+    save(result.text, findings)
+    print(f"{'Updated' if existing else 'Created'} {findings}")
+    _summary(result)
+
+
+def _summary(result: DraftResult) -> None:
+    for label, ids in (("New findings", result.added),
+                       ("Changed, now recheck: true", result.changed),
+                       ("Gone from the evidence, now include: false", result.gone)):
+        if ids:
+            print(f"{label}: {', '.join(ids)}")
+    if result.questions_added:
+        print(f"Open questions added: {result.questions_added}")
+    if result.questions_answered:
+        print(f"Open questions about something that has now been read: {result.questions_answered}. "
+              "Remove them if they are answered.")
+    if result.review_cleared:
+        print("reviewedBy has been cleared, because the file needs to be reviewed again.")
+    if not (result.added or result.changed or result.gone or result.questions_added or result.questions_answered):
+        print("No finding or question changed.")
+    steps = []
+    if result.added:
+        steps.append("write the empty wording")
+    if result.changed:
+        steps.append("check the wording of each changed finding against the evidence, then set recheck: false")
+    if result.gone:
+        steps.append("look for text and actions that still mention a finding that is gone")
+    if steps:
+        print(f"Next: {'; '.join(steps)}.")
