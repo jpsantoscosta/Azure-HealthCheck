@@ -5,7 +5,8 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 
-from .model import PRESENTATION, CatalogEntry, Check, ConsultantFinding, Evidence, InputError, Row
+from .model import (PRESENTATION, AcceptedRisk, CatalogEntry, Check, ConsultantFinding, Evidence, Finding,
+                    InputError, Row)
 
 NOT_RECORDED = "Not recorded"
 NOT_CHECKED = "Not checked"
@@ -148,6 +149,45 @@ def consultant_check(check_id: str, finding: ConsultantFinding, evidence: Eviden
     # "Fail" makes affected() say when not everything was read, also when no row matches.
     status = source.status if source.status in ("NotAssessed", "NotApplicable") else "Fail"
     return Check(check_id, status, source.evaluated, rows, source.not_assessed)
+
+
+def _row_names(check_id: str, row: Row) -> set[str]:
+    """What a person may call one row: its first column, its rule name and the end of its resource ID."""
+    shown = PRESENTATION["checks"].get(check_id, {}).get("columns", [])
+    found = [row.values.get(shown[0]["field"]) if shown else None, row.values.get("RuleName"),
+             (row.resource_id or "").rstrip("/").rsplit("/", 1)[-1]]
+    return {str(name).lower() for name in found if name}
+
+
+def matching_rows(risk: AcceptedRisk, check: Check) -> list[Row]:
+    """The rows that one exception accepts.
+
+    A full resource ID accepts every row of that resource. A name must match one row only, so that an
+    exception never covers a resource that nobody looked at.
+    """
+    wanted = risk.resource.strip().lower()
+    if wanted.startswith("/"):
+        rows = [r for r in check.rows if (r.resource_id or "").lower().rstrip("/") == wanted.rstrip("/")]
+    else:
+        rows = [r for r in check.rows if wanted in _row_names(check.id, r)]
+        if len(rows) > 1:
+            raise InputError(f"the exception for {risk.resource!r} matches {len(rows)} rows. Write the full "
+                             "resource ID instead, which accepts every row of that resource.")
+    if not rows:
+        raise InputError(f"the exception for {risk.resource!r} matches nothing in the evidence of this "
+                         "finding. Correct the name or remove the exception.")
+    return rows
+
+
+def accepted_rows(finding: Finding, check: Check) -> list[tuple[AcceptedRisk, Row]]:
+    """Each accepted row with its exception. Raises InputError for an exception that cannot be used."""
+    found: dict[int, tuple[AcceptedRisk, Row]] = {}
+    for risk in finding.exceptions:
+        for row in matching_rows(risk, check):
+            if id(row) in found:
+                raise InputError(f"{risk.resource!r} is accepted twice. Remove one of the exceptions.")
+            found[id(row)] = (risk, row)
+    return list(found.values())
 
 
 def fingerprint(rows: list[Row]) -> str:

@@ -121,7 +121,7 @@ class _Update:
         self.patch, self.evidence, self.new_run = Patch(text), evidence, new_run
         # What the last run called for: draftKey, and for a part not read, the checks that needed it.
         self.asked = {key: set(filter(None, ids.split(","))) for key, _, ids in
-                      (a.partition("=") for a in self.patch.data["evidence"].get("asked") or [])}
+                      (a.partition("=") for a in self.patch.data["evidence"].get("asked") or [] if a)}
         self.wanted: dict[str, dict] = {}  # open questions that the evidence calls for, by draftKey
         self.gone: list[str] = []
         self.changed: list[str] = []

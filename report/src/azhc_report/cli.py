@@ -5,7 +5,9 @@ import sys
 from pathlib import Path
 
 from .draft import DraftResult, draft, save
-from .model import REPO, InputError, check_versions, load_catalog, load_evidence
+from .model import (REPO, InputError, check_versions, load_brand, load_catalog, load_engagement, load_evidence,
+                    load_findings)
+from .validate import coverage_line, validate
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -14,6 +16,11 @@ def main(argv: list[str] | None = None) -> int:
     command = commands.add_parser("draft", help="write or update the findings file from the evidence")
     command.add_argument("--evidence", type=Path, required=True, help="the .evidence.json file of the collection")
     command.add_argument("--findings", type=Path, required=True, help="the findings file to write or update")
+    command = commands.add_parser("validate", help="check the inputs before building the report")
+    command.add_argument("--engagement", type=Path, required=True, help="the engagement file")
+    command.add_argument("--findings", type=Path, required=True, help="the findings file")
+    command.add_argument("--evidence", type=Path, required=True, help="the .evidence.json file of the collection")
+    command.add_argument("--brand", type=Path, help="the brand file of your company")
     for stream in (sys.stdout, sys.stderr):
         # A path with letters that the console lacks must not stop the command after the file is written.
         if hasattr(stream, "reconfigure"):
@@ -23,11 +30,33 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0
     try:
+        if arguments.command == "validate":
+            return _validate(arguments)
         _draft(arguments.evidence, arguments.findings)
     except InputError as e:
         print(e, file=sys.stderr)
         return 2
     return 0
+
+
+def _validate(arguments) -> int:
+    """Exit code 0 without errors, 1 with errors, 2 when a file cannot be read."""
+    loaded, broken = [], []
+    for load, path in ((load_engagement, arguments.engagement), (load_findings, arguments.findings),
+                       (load_evidence, arguments.evidence), (load_brand, arguments.brand)):
+        try:
+            loaded.append(load(path))
+        except InputError as e:
+            broken.append(str(e))
+    if broken:  # every broken file at once
+        raise InputError("\n".join(broken))
+    engagement, findings, evidence, brand = loaded
+    report = validate(engagement, findings, evidence, load_catalog(), brand)
+    for label, messages in (("Error", report.errors), ("Warning", report.warnings)):
+        for message in messages:
+            print(f"{label}: {message}")
+    print(coverage_line(report.coverage))
+    return 1 if report.errors else 0
 
 
 def _inside_repo(path: Path) -> bool:
