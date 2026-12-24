@@ -56,7 +56,7 @@ def _clean_png(data: bytes) -> bytes:
 
 
 def _clean_jpeg(data: bytes) -> bytes:
-    out, at = [b"\xff\xd8"], 2
+    out, at, shown = [b"\xff\xd8"], 2, False
     while at + 2 <= len(data) and data[at] == 0xFF:
         marker = data[at + 1]
         if marker == 0xFF:  # a fill byte
@@ -78,7 +78,12 @@ def _clean_jpeg(data: bytes) -> bytes:
         if marker == 0xDA:  # the picture itself, up to the next marker that is not part of it
             following = re.compile(rb"\xff[^\x00\xd0-\xd7\xff]", re.S).search(data, at)
             if not following:
+                out.append(data[at:].rstrip(b"\xff"))
+                shown = shown or bool(out[-1])
                 break
             out.append(data[at:following.start()].rstrip(b"\xff"))
             at = following.start()
+            shown = True
+    if shown:  # some cameras and programs leave out the end mark, and every program shows the picture
+        return b"".join([*out, b"\xff\xd9"])
     raise ValueError("the JPEG is cut off or damaged")

@@ -431,53 +431,125 @@ _LIVE = {"PAGE", "NUMPAGES", "SECTION", "SECTIONPAGES", "DATE", "TIME", "STYLERE
 _OUTSIDE = {"INCLUDEPICTURE", "INCLUDETEXT", "INCLUDE", "IMPORT", "LINK", "DDE", "DDEAUTO", "DATABASE", "RD"}
 
 
+_MARKS = '"\u201c\u201d\u201e'  # Word takes curly quotation marks too
+_TOKENS = re.compile(rf"[{_MARKS}](?P<text>[^{_MARKS}]*)(?:[{_MARKS}]|$)|\\(?P<switch>\S)|(?P<word>[^\s\\{_MARKS}]+)")
+_FORMULA = re.compile(rf"[{_MARKS}][^{_MARKS}]*(?:[{_MARKS}]|$)|\\\*\s*\w+|\\\S|<>|<=|>=|[=<>]|[^\s<>=\\{_MARKS}]+")
+_INNER = "\ufffc"  # stands for a field inside the code, and for each character of its stored result
+
+
 @dataclass
 class _Field:
     head: list = field(default_factory=list)  # from the start mark up to the separator
     result: list = field(default_factory=list)
-    code: str = ""
     separated: bool = False
-    codes: list = field(default_factory=list)  # the nodes that hold the code
-    nested: bool = False
+    pieces: list = field(default_factory=list)  # the code: [node, its text, is it the result of an inner field]
     simple: object = None  # the w:fldSimple element, for the short form
     end: object = None
 
     @property
+    def code(self) -> str:
+        return "".join(text for node, text, _ in self.pieces if node is not None)
+
+    @property
+    def first(self):
+        """The first node of the code, to say where the field stands."""
+        return next((node for node, _, _ in self.pieces if node is not None), None)
+
+    @property
+    def syntax(self) -> str:
+        """The code as Word reads it. What an inner field gave cannot open or close a quotation."""
+        return "".join(_INNER * len(text) if inner else text for _, text, inner in self.pieces)
+
+    @property
     def word(self) -> str:
-        match = re.match(r"\s*(=|\w+)", self.code)
+        match = re.match(r"\s*(=|\w+)", self.syntax)
         return match[1].upper() if match else ""
 
-    def bookmarks(self, change) -> str:
-        """The code, with change() applied to every word that can be the name of a bookmark."""
+    def edit(self, changes: list) -> None:
+        """Applies (start, end, new text) to the code, also when it is split over runs."""
+        for start, end, new in sorted(changes, reverse=True):
+            at = 0
+            for piece in self.pieces:
+                node, text, _ = piece
+                first, last = max(start - at, 0), min(end - at, len(text))
+                at += len(text)
+                if first < last:
+                    piece[1], new = text[:first] + new + text[last:], ""
+                    if self.simple is not None:
+                        node.set(q("w:instr"), piece[1])
+                    elif node is not None:
+                        node.text = piece[1]
+
+    def _value(self, *switches: str):
+        """The token after a switch."""
+        tokens = list(_TOKENS.finditer(self.syntax))
+        return next((b for a, b in zip(tokens, tokens[1:]) if (a["switch"] or "").lower() in switches
+                     and b["switch"] is None), None)
+
+    def _arguments(self, *switches: str) -> list:
+        """The tokens after the field's name that are not switches or the value of one of these switches."""
+        found, before = [], None
+        for token in list(_TOKENS.finditer(self.syntax))[1:]:
+            if token["switch"] is None and (before or "").lower() not in switches:
+                found.append(token)
+            before = token["switch"]
+        return found
+
+    def bookmarks(self) -> list:
+        """The places in the code, as (start, end), that hold the name of a bookmark."""
+        found = []
         if self.word in ("REF", "PAGEREF", "NOTEREF"):
-            pattern = r'^(\s*\w+\s+"?)([^\s"\\]+)'
+            found = self._arguments("*", "#", "@", "d")[:1]
         elif self.word == "HYPERLINK":
-            pattern = r'(\\l\s+"?)([^\s"]+)'
+            found = [self._value("l")]
         elif self.word == "TOC":
-            pattern = r'(\\b\s+"?)(\w+)'
-        else:  # a formula or a comparison: any word outside quotation marks
-            pattern = r'("[^"]*"|^\s*\w+|\\\S+)|(\w+)'
-        return re.sub(pattern, lambda m: (m[1] or "") + change(m[2]) if m[2] else m[0], self.code, flags=re.I)
+            found = [self._value("b")]
+        elif self.word == "SEQ":  # the first name is that of the sequence
+            found = self._arguments("*", "#", "@", "r", "s")[1:2]
+        elif self.word in ("=", "IF"):
+            return self._formula()
+        return [t.span("text" if t["text"] is not None else "word") for t in found if t is not None]
 
-    def set_code(self, code: str) -> None:
-        if self.simple is not None:
-            self.simple.set(q("w:instr"), code)
-        elif code != self.code:
-            for node in self.codes:
-                node.text = ""
-            self.codes[0].text = code
-        self.code = code
+    def _formula(self) -> list:
+        """The words of a formula, or of the two sides of a comparison. What follows a comparison
+        are texts, with or without quotation marks."""
+        found, sides, before = [], 0, ""
+        start = re.match(r"\s*(=|\w+)", self.syntax).end()
+        for t in _FORMULA.finditer(self.syntax, start):
+            if self.word == "IF":
+                if sides == 2 and not (before[-1:] in "+-*/^(," or t[0][0] in "+-*/^),"):
+                    break
+                if sides == 1:
+                    sides = 2
+                elif sides == 0 and re.fullmatch("[<>=]+", t[0]):
+                    sides = 1
+            if t[0][0] not in _MARKS + "\\":
+                found += [(t.start() + m.start(), t.start() + m.end())
+                          for m in re.finditer(r"\b[^\W\d]\w*\b(?!\()", t[0])]  # not the name of a function
+            before = t[0]
+        return found
 
-    def rename_bookmarks(self, change) -> None:
-        if not self.nested:
-            self.set_code(self.bookmarks(change))
-        else:  # other fields stand between the parts of the code
-            for n, node in enumerate(self.codes):
-                part = _Field(code=node.text or "", codes=[node])
-                if n:  # not the start, so there is no field name to skip
-                    part.code = "= " + part.code
-                node.text = part.bookmarks(change)[2 if n else 0:]
-            self.code = "".join(node.text for node in self.codes)
+    def use_style_names(self, names: "_StyleNames") -> None:
+        """Replaces the second names of styles, which are about to go, by the first."""
+        syntax = self.syntax
+        if self.word == "STYLEREF":
+            match = re.match(rf"\s*\w+\s+(?:[{_MARKS}](?P<text>[^{_MARKS}]*)|(?P<word>[^\\{_MARKS}]+?)\s*(?:\\|$))",
+                             syntax)
+            if match and match["text"] is None and names.first(match["word"]) == match["word"]:
+                match = re.match(r"\s*\w+\s+(?P<text>(?!))?(?P<word>[^\s\\]+)", syntax)
+            change = names.first
+        elif self.word == "TOC":
+            match = self._value("t")
+            if match and match["text"] is None:
+                match = re.compile(r"(?P<text>(?!))?(?P<word>.+?)\s*(?:\\|$)", re.S).match(syntax, match.start())
+            change = names.first_in_list
+        else:
+            return
+        if match:
+            kind = "word" if match["text"] is None else "text"
+            old, new = match[kind], change(match[kind])
+            if new != old:
+                self.edit([(*match.span(kind), new if kind == "text" else f'"{new}"')])
 
     def make_plain(self) -> None:
         if self.simple is not None:
@@ -498,8 +570,9 @@ def fields(root) -> tuple[list, bool]:
         for node in list(run):
             kind = node.get(q("w:fldCharType")) if node.tag == q("w:fldChar") else None
             if kind == "begin":
-                for f in open_:
-                    f.nested = True
+                outer = next((f for f in reversed(open_) if not f.separated), None)
+                if outer is not None:
+                    outer.pieces.append([None, _INNER, False])
                 open_.append(_Field())
             elif kind and not open_ or kind == "separate" and open_[-1].separated:
                 complete = False
@@ -512,13 +585,12 @@ def fields(root) -> tuple[list, bool]:
                 if owner is None:
                     complete = False
                 else:
-                    owner.code += node.text or ""
-                    owner.codes.append(node)
+                    owner.pieces.append([node, node.text or "", owner is not open_[-1]])
             for f in open_:
                 (f.result if f.separated else f.head).append(node)
             if kind == "separate" and open_:
                 open_[-1].separated = True
-    done += [_Field(code=e.get(q("w:instr"), ""), simple=e) for e in root.iter(q("w:fldSimple"))]
+    done += [_Field(pieces=[[e, e.get(q("w:instr"), ""), False]], simple=e) for e in root.iter(q("w:fldSimple"))]
     return done, complete and not open_
 
 
@@ -708,7 +780,7 @@ def _clean_kept(package: Package, settings: Part) -> None:
     stories = [document, *_notes(package, settings)]
     stories += dict.fromkeys(package.part(document.rels[e.get(q("r:id"))].target)
                              for e in document.root.iter(*_HEADERS) if e.get(q("r:id")) in document.rels)
-    _clean_fields(package, stories)
+    _clean_fields(package, stories, _StyleNames(styles.root))
     _drop_unused_numbering(numbering.root, [*(s.root for s in stories), styles.root])
     _clean_styles(styles.root, [*(s.root for s in stories), styles.root, numbering.root, settings.root])
     kept = [document]
@@ -747,6 +819,54 @@ _STYLE_REFERENCES = names_of("pStyle rStyle tblStyle basedOn next link numStyleL
 
 _WORD_IDS = {"normal table": "TableNormal", "macro": "MacroText", "annotation text": "CommentText",
              "annotation reference": "CommentReference", "annotation subject": "CommentSubject"}
+
+
+class _StyleNames:
+    """The names and the second names (aliases) of the styles, to look up without case."""
+
+    def __init__(self, styles):
+        self.known, self.names = {}, set()
+        for style in styles.iter(q("w:style")):
+            name, aliases = find(style, "w:name"), find(style, "w:aliases")
+            if name is None or not name.get(VAL):
+                continue
+            name = name.get(VAL)
+            shown = name
+            if name.lower() in WORD_STYLES:  # the file has "heading 1" and "toc 1" for what Word shows as:
+                shown = re.sub("^Toc", "TOC", name[0].upper() + name[1:])
+            for alias in (aliases.get(VAL, "") if aliases is not None else "").split(","):
+                self.known.setdefault(self._key(alias), shown)
+            self.names.add((self._key(name), shown))
+        self.known.update(self.names)  # a name goes before the same alias of another style
+        self.names = {key for key, _ in self.names}
+
+    @staticmethod
+    def _key(text: str) -> str:
+        return " ".join(text.split()).casefold()
+
+    def first(self, text: str) -> str:
+        """The first name for an alias, or for the form "Heading 1,Alias" that Word also writes."""
+        if self._key(text) in self.names:
+            return text
+        found = {self.known.get(self._key(part)) for part in re.split("[,;]", text)}
+        return self.known.get(self._key(text)) or (found.pop() or text if len(found) == 1 else text)
+
+    def first_in_list(self, text: str) -> str:
+        """The same for a list of styles and levels, "Heading 1,1,Title,2", with commas or semicolons."""
+        level = re.search(r"([,;])\s*\d\s*(?=[,;]|$)", text)
+        separator = level[1] if level else ";" if ";" in text and "," not in text else ","
+        out, group = [], set()
+        for item in text.split(separator):
+            if re.fullmatch(r"\s*\d\s*", item):
+                group = set()
+            else:
+                style = self.known.get(self._key(self.first(item)))
+                if style is not None and style in group:
+                    continue  # a second name of the style before it
+                group.add(style)
+                item = self.first(item)
+            out.append(item)
+        return separator.join(out)
 
 
 def _clean_styles(styles, users: list) -> None:
@@ -814,7 +934,7 @@ def _notes(package: Package, settings: Part) -> list:
     return kept
 
 
-def _clean_fields(package: Package, stories: list) -> None:
+def _clean_fields(package: Package, stories: list, names: "_StyleNames") -> None:
     """Keeps the fields that still work and turns the others into their result. Drops the
     bookmarks that nothing refers to and gives the others plain names: a name can hold a client's."""
     bookmark, hyperlink, anchor = q("w:bookmarkStart"), q("w:hyperlink"), q("w:anchor")
@@ -841,15 +961,15 @@ def _clean_fields(package: Package, stories: list) -> None:
             if f.word in _OUTSIDE:
                 raise package.error(f"the field {f.code.strip()} is linked to something outside the file. Open the "
                                     "template in Word, click the field and press Ctrl+Shift+F9 to make it plain.")
-            asked = []
-            f.bookmarks(lambda name: asked.append(name) or name)
-            if f.word not in _LIVE or f.word in ("REF", "PAGEREF", "NOTEREF") and asked[:1] != [
-                    name for name in asked[:1] if name.lower() in marks]:
+            places = [(start, end, f.syntax[start:end]) for start, end in f.bookmarks()]
+            if f.word not in _LIVE or f.word in ("REF", "PAGEREF", "NOTEREF") and any(
+                    name.lower() not in marks for _, _, name in places):
                 f.make_plain()
                 continue
             if f.word == "STYLEREF" and story is not package.document:
                 f.clear_result()  # Word fills it in on every page, and what is stored is the old report's heading
-            f.rename_bookmarks(rename)
+            f.edit([(start, end, rename(name)) for start, end, name in places])
+            f.use_style_names(names)
         for e in list(story.root.iter(hyperlink)):
             if e.get(q("r:id")):
                 continue
@@ -1199,8 +1319,7 @@ def _part_items(package: Package, part: Part, label: str, at=None) -> list[str]:
     each with its place. The one place that decides what is listed."""
     items, paragraphs, tables, told = [], 0, [], set()
     pictures, shapes = _describe(part.root)
-    codes = {f.simple if f.simple is not None else f.codes[0]: f.code for f in fields(part.root)[0]
-             if f.simple is not None or f.codes}
+    codes = {f.first: f.code for f in fields(part.root)[0] if f.first is not None}
 
     def place(e, what: str = "") -> str:
         found, box = [label], next(e.iterancestors(BOX), None) is not None

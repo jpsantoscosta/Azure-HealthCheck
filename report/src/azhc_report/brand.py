@@ -16,8 +16,8 @@ from docx.oxml.shape import CT_Inline
 from docx.shared import Emu
 from lxml import etree
 
-from .clean import (P, PPR, RPR, SECTPR, T, TC, TEXT, VAL, W, Cleaned, clean, find, is_on, is_true, kept_text, local,
-                    node_text, number, own_nodes, parse, q)
+from .clean import (P, PPR, RPR, SECTPR, T, TC, TEXT, VAL, W, Cleaned, clean, fields, find, is_on, is_true, kept_text,
+                    local, node_text, number, own_nodes, parse, q)
 from .model import Brand, InputError
 from .pictures import clean_picture, picture_format
 
@@ -414,10 +414,14 @@ def _refuse_other_places(doc: WordDocument, stories: list) -> None:
         story = any(part is p for p, _ in stories)
         kind = re.sub(r"\+xml$", "", part.content_type).rsplit(".", 1)[-1]
         name = _PLACES.get(kind, "a part of the file that has no text")
-        for e in parse(part.blob).iter():
+        root = parse(part.blob)
+        codes = {f.first: f.code for f in fields(root)[0] if f.first is not None}  # Word splits a code over runs
+        for e in root.iter():
             texts = [v for k, v in e.attrib.items() if not story or k not in (*_text_attributes(e), "href")]
             if e.tag == q("a:p"):
                 texts.append("".join(t.text or "" for t in e.iter(q("a:t"))))
+            elif e in codes:
+                texts = [codes[e]]
             elif not story or e.tag not in TEXT or next(e.iterancestors(P), None) is None:
                 texts.append(e.text or "")
             where = name if not story else "a field code" if local(e) in ("instrText", "fldSimple") else "a drawing"
