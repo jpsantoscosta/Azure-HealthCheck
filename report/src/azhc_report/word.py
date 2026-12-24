@@ -253,14 +253,16 @@ class Writer:
             properties = ("" if split else "<w:cantSplit/>") + ("<w:tblHeader/>" if header else "")
             return f"<w:tr><w:trPr>{properties}</w:trPr>{''.join(cells)}</w:tr>"
 
-        def edges(colour: str, sides: tuple) -> str:
-            return "".join(f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="{colour}"/>' for side in sides)
+        # Coloured cells get borders in their fill colour above and below: without them a thin white
+        # line can show. Not at the sides, which make Word leave a gap between the cells (measured in Word).
+        def edges(colour: str) -> str:
+            return "".join(f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="{colour}"/>'
+                           for side in ("top", "bottom"))
 
-        # Borders in the fill colour: without them a thin white line can show between coloured cells.
-        around = edges(self.look.accent, ("top", "left", "bottom", "right"))
         head = [cell(i, _paragraph(styles[HC_TABLE_HEADER], _runs(value, colour=self.look.accent_text),
                                    keep=short or any(splits), centre=i in center or i == severity_col),
-                     fill=self.look.accent, borders=around, middle=True) for i, value in enumerate(headers)]
+                     fill=self.look.accent, borders=edges(self.look.accent), middle=True)
+                for i, value in enumerate(headers)]
         out = [row(head, header=True)]
         for index, values in enumerate(rows):
             last = index == len(rows) - 1
@@ -272,7 +274,7 @@ class Writer:
                 if i == severity_col and value:
                     label, fill, colour = severity[value]
                     content = _paragraph(styles[HC_SEVERITY], _runs(label, colour=colour), keep=keep)
-                    cells.append(cell(i, content, fill=fill, borders=edges(fill, ("top", "bottom")),
+                    cells.append(cell(i, content, fill=fill, borders=edges(fill),
                                       middle=not splits[index]))
                     continue
                 content = "".join(_paragraph(styles[HC_TABLE_TEXT], _runs(line, links=True, strong=strong), keep=keep,
