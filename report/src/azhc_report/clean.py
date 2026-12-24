@@ -466,8 +466,17 @@ class _Field:
         return match[1].upper() if match else ""
 
     def edit(self, changes: list) -> None:
-        """Applies (start, end, new text) to the code, also when it is split over runs."""
-        for start, end, new in sorted(changes, reverse=True):
+        """Applies (start, end, new text) to the code, also when it is split over runs. An inner
+        field keeps its place: only the text around it changes."""
+        parts = []
+        for start, end, new in changes:
+            old_parts, new_parts = (re.split(f"({_INNER}+)", text) for text in (self.syntax[start:end], new))
+            if old_parts[1::2] == new_parts[1::2]:
+                for old, wanted in zip(old_parts, new_parts):
+                    if old != wanted:
+                        parts.append((start, start + len(old), wanted))
+                    start += len(old)
+        for start, end, new in sorted(parts, reverse=True):
             at = 0
             for piece in self.pieces:
                 node, text, _ = piece
@@ -835,7 +844,8 @@ class _StyleNames:
             if name.lower() in WORD_STYLES:  # the file has "heading 1" and "toc 1" for what Word shows as:
                 shown = re.sub("^Toc", "TOC", name[0].upper() + name[1:])
             for alias in (aliases.get(VAL, "") if aliases is not None else "").split(","):
-                self.known.setdefault(self._key(alias), shown)
+                if alias.strip():
+                    self.known.setdefault(self._key(alias), shown)
             self.names.add((self._key(name), shown))
         self.known.update(self.names)  # a name goes before the same alias of another style
         self.names = {key for key, _ in self.names}
@@ -859,7 +869,7 @@ class _StyleNames:
         for item in text.split(separator):
             if re.fullmatch(r"\s*\d\s*", item):
                 group = set()
-            else:
+            elif item.strip():
                 style = self.known.get(self._key(self.first(item)))
                 if style is not None and style in group:
                     continue  # a second name of the style before it
