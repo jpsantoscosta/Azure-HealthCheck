@@ -3,12 +3,17 @@
 # for every client. Every field is optional. Type each value between the quotes.
 # A relative path starts from the folder that holds this file.
 
+# Keep the single quotes around template and logo. In double quotes, the backslash
+# of a Windows path starts a code and the path is read wrongly.
+
 # A Word document or template (.docx or .dotx) in your company's look.
-template: ""
+template: ''
 
 # PNG or JPEG.
-logo: ""
+logo: ''
 
+# Keep the quotes around colours. Without them, YAML reads # as the start of a
+# comment and the colour is lost.
 # Colours are six hexadecimal digits, for example "1F3A5F". The default accent is
 # 1F3A5F. accentText is the colour of text written on the accent colour.
 accent: ""

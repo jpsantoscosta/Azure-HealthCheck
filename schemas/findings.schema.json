@@ -212,7 +212,7 @@
       "type": "object",
       "additionalProperties": false,
       "patternProperties": {
-        "^CON-\\d{3}$": {
+        "^CON-(?!000)\\d{3}$": {
           "type": "object",
           "additionalProperties": false,
           "required": [

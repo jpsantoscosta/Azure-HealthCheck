@@ -84,9 +84,13 @@ def _count(number: int, unit) -> str:
     return f"{number} {unit[0] if number == 1 else unit[1]}"
 
 
+def _has_total(number: int, total: int | None) -> bool:
+    return total is not None and number <= total
+
+
 def _out_of(number: int, total: int | None, unit) -> str:
     """'3 of 9 storage accounts', or '3 storage accounts' when the total is unknown or too small."""
-    if total is None or number > total:
+    if not _has_total(number, total):
         return _count(number, unit)
     return f"{number} of {_count(total, unit)}"
 
@@ -100,19 +104,17 @@ def affected(check: Check, entry) -> str:
     presentation = PRESENTATION["checks"][entry.id] if isinstance(entry, CatalogEntry) else {"unit": entry}
     unit, row_unit, evaluated = presentation["unit"], presentation.get("rowUnit"), check.evaluated
     number = len(check.rows)
-    total_shown = evaluated is not None
+    total_shown = False
     if row_unit:
         # The rows and the places checked are different things, such as objects in key vaults.
         text = _count(number, row_unit)
         if all(r.resource_id for r in check.rows):
             places = len({r.resource_id.lower() for r in check.rows})
             text += f" in {_out_of(places, evaluated, unit)}"
-            total_shown = total_shown and places <= evaluated
-        else:
-            total_shown = False
+            total_shown = _has_total(places, evaluated)
     else:
         text = _out_of(number, evaluated, unit)
-        total_shown = total_shown and number <= evaluated
+        total_shown = _has_total(number, evaluated)
     if check.status == "Fail" and check.not_assessed:
         text += " read" if total_shown else ", others not read"
     return text

@@ -1,5 +1,7 @@
 """Loads and checks the inputs and turns them into typed objects."""
+import difflib
 import json
+import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -220,22 +222,15 @@ def _read_json(path: Path, fix: str):
         raise InputError(f"{path}: the file is not UTF-8 JSON ({e}). {fix}") from e
 
 
+def _schema(name: str) -> dict:
+    return json.loads((_REPO / "schemas" / name).read_text(encoding="utf-8-sig"))
+
+
 def _validate(data, schema_name: str, path: Path, fix: str) -> None:
-    schema = json.loads((_REPO / "schemas" / schema_name).read_text(encoding="utf-8-sig"))
-    validator = jsonschema.Draft7Validator(schema, format_checker=jsonschema.FormatChecker(["date"]))
-    errors = list(validator.iter_errors(data))
-    # A mistyped field name also leaves a required field missing. Naming the typing mistake helps more.
-    unknown = [e for e in errors if e.validator == "additionalProperties"]
-    error = jsonschema.exceptions.best_match(unknown or errors)
+    error = jsonschema.exceptions.best_match(jsonschema.Draft7Validator(_schema(schema_name)).iter_errors(data))
     if error:
-        field = "".join(f"[{p}]" if isinstance(p, int) else f".{p}" for p in error.absolute_path)
-        field = field.removeprefix(".") or "(whole file)"
-        message = error.message[:200]
-        if error.validator == "format":
-            message = f"{error.instance!r} is not a date like 2027-06-30"
-        elif error.validator == "pattern" and error.validator_value == r"\S":
-            message = "it is empty"
-        raise InputError(f"{path}: field {field}: {message}. {fix}")
+        field = error.json_path.removeprefix("$").removeprefix(".") or "(whole file)"
+        raise InputError(f"{path}: field {field}: {error.message[:200]}. {fix}")
 
 
 def load_evidence(path: Path) -> Evidence:
@@ -322,40 +317,176 @@ def _read_yaml(path: Path, fix: str):
         _check_keys(data, path, fix)
     except (MarkedYAMLError, DuplicateKeyError) as e:
         mark = e.problem_mark or e.context_mark
-        raise InputError(f"{path}: line {mark.line + 1}: {e.problem[:200]}. {fix}") from e
+        raise InputError(f"{path}: line {mark.line + 1}: {_yaml_problem(e.problem)} {fix}") from e
     except YAMLError as e:  # a character that YAML does not allow
         line = text[:getattr(e, "position", 0)].count("\n") + 1
-        raise InputError(f"{path}: line {line}: the file is not valid YAML. {fix}") from e
-    except ValueError as e:  # a value that does not fit its YAML tag
-        raise InputError(f"{path}: the file is not valid YAML ({e}). {fix}") from e
+        raise InputError(f"{path}: line {line}: there is a character that YAML does not allow. "
+                         f"Delete it and type the text again. {fix}") from e
+    except (ValueError, OverflowError) as e:  # these carry no position, so look for the likely line
+        lines = text.splitlines()
+        line = next((n for n, x in enumerate(lines, 1) if "!!" in x), None)
+        if line:
+            problem = f"line {line}: a value marked with !! does not fit the mark. Remove the mark."
+        else:
+            line = next((n for n, x in enumerate(lines, 1) if "\\" in x), 1)
+            problem = f"line {line}: {_BACKSLASH}"
+        raise InputError(f"{path}: {problem} {fix}") from e
     except RecursionError as e:
-        raise InputError(f"{path}: an anchor refers to itself, or the file is nested too deeply. {fix}") from e
+        raise InputError(f"{path}: the file is nested too deeply, from line 1 on. Remove the extra "
+                         f"levels. {fix}") from e
     return {} if data is None else data
 
 
-def _check_keys(node, path: Path, fix: str) -> None:
-    if isinstance(node, dict):
-        for key, value in node.items():
-            if not isinstance(key, str):
-                raise InputError(f"{path}: the field name {key!r} is not text. {fix}")
-            _check_keys(value, path, fix)
-    elif isinstance(node, list):
-        for item in node:
-            _check_keys(item, path, fix)
+_BACKSLASH = ("in double quotes a backslash starts a code. Put the text in single quotes. A path can also "
+              "be written with forward slashes.")
+
+
+def _yaml_problem(problem: str) -> str:
+    """The parser's words for the usual mistakes, said for someone who does not write YAML every day."""
+    twice = re.match(r'found duplicate key "(.*?)" with value', problem)
+    if twice:
+        return f'"{twice[1]}" is written twice. Remove one of them.'
+    if "mapping values are not allowed" in problem:
+        return ("a colon is where none is expected. If the text holds a colon, put the whole text in "
+                "quotes. If not, check how far this line is indented.")
+    if r"'\t'" in problem:
+        return "there is a tab. Use spaces."
+    if "escape" in problem:
+        return _BACKSLASH
+    return f"{problem[:200]}."
+
+
+def _field(parts) -> str:
+    text = "".join(f"[{p}]" if isinstance(p, int) else f".{p}" for p in parts)
+    return text.removeprefix(".") or "(whole file)"
+
+
+def _check_keys(node, path: Path, fix: str, parts: tuple = (), above: frozenset = frozenset()) -> None:
+    if not isinstance(node, (dict, list)):
+        return
+    if id(node) in above:
+        raise InputError(f"{path}: field {_field(parts)}: an anchor refers to itself. Write the value out. {fix}")
+    for key, value in node.items() if isinstance(node, dict) else enumerate(node):
+        if isinstance(node, dict) and not isinstance(key, str):
+            raise InputError(f"{path}: field {_field(parts)}: the field name {key!r} is not text. "
+                             f"Put it in quotes or remove it. {fix}")
+        _check_keys(value, path, fix, (*parts, key), above | {id(node)})
 
 
 def _blank(value) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
-def _drop_blanks(node):
-    """A blank left in a form is the same as no entry."""
+def _drop_blanks(node, positions: dict):
+    """A blank left in a form is the same as no entry.
+
+    `positions` keeps, for each list, where its entries are in the file.
+    """
     if isinstance(node, dict):
-        found = {key: _drop_blanks(value) for key, value in node.items()}
+        found = {key: _drop_blanks(value, positions) for key, value in node.items()}
         return {key: value for key, value in found.items() if not _blank(value)}
     if isinstance(node, list):
-        return [item for item in map(_drop_blanks, node) if not (_blank(item) or item == {})]
+        found = [(n, _drop_blanks(item, positions)) for n, item in enumerate(node)]
+        kept = [(n, item) for n, item in found if not (_blank(item) or item == {})]
+        result = [item for _, item in kept]
+        positions[id(result)] = [n for n, _ in kept]
+        return result
     return node
+
+
+_EMPTY = {"string": "", "array": [], "object": {}}
+
+
+def _fill_blanks(node, schema: dict):
+    """A key with nothing after it, in findings.yaml, is the empty value of its field.
+
+    A field that cannot be empty (a date, an ID, a block with required fields) is removed, so
+    that the message says it is missing.
+    """
+    if isinstance(node, list):
+        item = schema.get("items", {})
+        empty = _EMPTY.get(item.get("type") if isinstance(item.get("type"), str) else None)
+        return [type(empty)() if x is None and empty is not None else _fill_blanks(x, item) for x in node]
+    if not isinstance(node, dict):
+        return node
+    result = {}
+    for key, value in node.items():
+        named = schema.get("properties", {}).get(key)
+        sub = named or next((v for p, v in schema.get("patternProperties", {}).items() if re.search(p, key)), {})
+        if value is None and isinstance(sub.get("type"), str) and sub["type"] in _EMPTY:
+            if named and ("pattern" in sub or "format" in sub or "required" in sub):
+                continue
+            value = type(_EMPTY[sub["type"]])()
+        result[key] = _fill_blanks(value, sub)
+    return result
+
+
+_WANTED = {
+    "boolean": "write true or false",
+    "integer": "write a whole number",
+    "array": "write a list, each line starting with -",
+    "object": "write the fields on the lines below, as name: value",
+    "string": "put the text in quotes",
+}
+_ID_EXAMPLES = {"findings": "STG-003", "consultantFindings": "CON-001"}
+
+
+def _explain(error, parts: list) -> str:
+    """One schema error as a sentence that says where it is and what to do."""
+    kind, wanted, found = error.validator, error.validator_value, error.instance
+    if kind == "required":
+        missing = next(name for name in wanted if name not in found)
+        return f"field {_field([*parts, missing])} is missing. Add it."
+    field = f"field {_field(parts)}"
+    if kind == "additionalProperties":
+        known = error.schema.get("properties", {})
+        patterns = error.schema.get("patternProperties", {})
+        name = next(k for k in found if k not in known and not any(re.search(p, k) for p in patterns))
+        if patterns:
+            return f"{field}: {name} is not an ID. IDs look like {_ID_EXAMPLES[parts[-1]]}."
+        if ":" in name:  # inside { }, "why:" without a space is read as a field called "why:"
+            return f'{field}: "{name}" needs a space after its colon.'
+        close = difflib.get_close_matches(name, known, 1)
+        advice = f"Did you mean {close[0]}?" if close else "Remove it."
+        return f"field {_field([*parts, name])} is not a known field. {advice}"
+    if kind == "type":
+        types = wanted if isinstance(wanted, list) else [wanted]
+        if isinstance(found, list) and not {"array", "object"} & set(types):
+            return f"{field}: write one value, not a list."
+        key = next((t for t in _WANTED if t in types), None)
+        return f"{field}: {_WANTED.get(key, 'write one value')}."
+    if kind == "enum":
+        return f"{field}: write one of {', '.join(map(str, wanted))}."
+    if kind == "const":
+        return f'{field}: write "{wanted}".'
+    if kind in ("minItems", "minProperties"):
+        return f"{field}: add at least one entry."
+    if kind == "minimum":
+        return f"{field}: write {wanted} or more."
+    if kind == "format":
+        return f"{field}: write a date like 2027-06-30, not {found!r}."
+    if kind == "pattern" and wanted == r"\S":
+        return f"{field}: it is empty, fill it in."
+    if kind == "pattern" and "A-F" in wanted:
+        return f'{field}: write six digits, 0 to 9 or A to F, in quotes, such as "1F3A5F".'
+    if kind == "pattern":
+        return f"{field}: write a check ID. IDs look like STG-003."
+    return f"{field}: this value is not accepted. See the example file."
+
+
+def _validate_yaml(data, schema_name: str, path: Path, fix: str, positions: dict | None = None) -> None:
+    validator = jsonschema.Draft7Validator(_schema(schema_name), format_checker=jsonschema.FormatChecker(["date"]))
+    errors = list(validator.iter_errors(data))
+    # A mistyped field name also leaves a required field missing. Naming the typing mistake helps more.
+    unknown = [e for e in errors if e.validator == "additionalProperties"]
+    error = jsonschema.exceptions.best_match(unknown or errors)
+    if not error:
+        return
+    node, parts = data, []
+    for p in error.absolute_path:
+        parts.append(positions[id(node)][p] if positions and isinstance(node, list) else p)
+        node = node[p]
+    raise InputError(f"{path}: {_explain(error, parts)} {fix}")
 
 
 def _version(value) -> str:
@@ -365,8 +496,9 @@ def _version(value) -> str:
 def load_engagement(path: Path) -> Engagement:
     path = Path(path)
     fix = "Correct the engagement file. examples/engagement.example.yaml lists the fields."
-    data = _drop_blanks(_read_yaml(path, fix))
-    _validate(data, "engagement.schema.json", path, fix)
+    positions = {}
+    data = _drop_blanks(_read_yaml(path, fix), positions)
+    _validate_yaml(data, "engagement.schema.json", path, fix, positions)
     client, document, scope = data["client"], data["document"], data.get("scope", {})
 
     def people(key):
@@ -411,8 +543,8 @@ def _consultant_finding(key: str, f: dict, path: Path, fix: str) -> ConsultantFi
 def load_findings(path: Path) -> Findings:
     path = Path(path)
     fix = "Correct the findings file."
-    data = _read_yaml(path, fix)
-    _validate(data, "findings.schema.json", path, fix)
+    data = _fill_blanks(_read_yaml(path, fix), _schema("findings.schema.json"))
+    _validate_yaml(data, "findings.schema.json", path, fix)
     summary = data.get("executiveSummary", {})
     return Findings(
         data["formatVersion"], data["evidence"]["startedUtc"], data["evidence"]["catalogVersion"],
@@ -434,12 +566,16 @@ def load_brand(path: Path | None) -> Brand:
     data, fix = {}, "Correct the brand file. examples/brand.example.yaml lists the fields."
     if path is not None:
         path = Path(path)
-        data = _drop_blanks(_read_yaml(path, fix))
-        _validate(data, "brand.schema.json", path, fix)
+        positions = {}
+        data = _drop_blanks(_read_yaml(path, fix), positions)
+        _validate_yaml(data, "brand.schema.json", path, fix, positions)
 
     def file(key: str, suffixes: tuple, wanted: str) -> Path | None:
         if key not in data:
             return None
+        # In double quotes, \t or \n in a Windows path become characters that no file name has.
+        if not data[key].isprintable():
+            raise InputError(f"{path}: field {key}: {_BACKSLASH} {fix}")
         found = path.parent / data[key]
         if found.suffix.lower() not in suffixes:
             raise InputError(f"{path}: field {key}: {data[key]} is not accepted, use {wanted}. {fix}")
