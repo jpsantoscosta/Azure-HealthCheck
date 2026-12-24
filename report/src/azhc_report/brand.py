@@ -6,19 +6,20 @@ import struct
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
+from urllib.parse import quote, unquote
 
 from docx import Document
 from docx.document import Document as WordDocument
 from docx.image.exceptions import InvalidImageStreamError, UnexpectedEndOfFileError, UnrecognizedImageError
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml.shape import CT_Inline
-from docx.oxml.text.run import CT_R
 from docx.shared import Emu
 from lxml import etree
 
-from .clean import (P, PPR, R, RPR, SECTPR, T, TBL, TC, TEXT, TEXT_ATTRIBUTES, VAL, W, Cleaned, clean,
-                    clean_picture_bytes, find, is_on, is_true, kept_text, local, node_text, number, own_nodes, parse, q)
+from .clean import (P, PPR, RPR, SECTPR, T, TC, TEXT, VAL, W, Cleaned, clean, find, is_on, is_true, kept_text, local,
+                    node_text, number, own_nodes, parse, q)
 from .model import Brand, InputError
+from .pictures import clean_picture, picture_format
 
 DEFAULT_TEMPLATE = Path(__file__).resolve().parent / "data" / "default-template.docx"
 DEFAULT_ACCENT = "1F3A5F"
@@ -65,7 +66,7 @@ class Template(NamedTuple):
 
 def open_template(brand: Brand) -> Template:
     cleaned = clean(brand.template or DEFAULT_TEMPLATE)
-    kept = kept_text(cleaned)
+    kept = kept_text(cleaned, HC_STYLES)
     package = cleaned.package
     theme = package.related(package.document, "theme")
     styles = _Styles(package.need("styles").root, package.need("numbering").root)
@@ -128,8 +129,8 @@ def _usable(colour: str | None) -> str | None:
     return colour.upper()
 
 
-_THEME_NAMES = {"text1": "dk1", "background1": "lt1", "text2": "dk2", "background2": "lt2", "dark1": "dk1", "light1": "lt1",
-                "dark2": "dk2", "light2": "lt2", "hyperlink": "hlink", "followedHyperlink": "folHlink"}
+_THEME_NAMES = {"text1": "dk1", "background1": "lt1", "text2": "dk2", "background2": "lt2", "dark1": "dk1",
+                "light1": "lt1", "dark2": "dk2", "light2": "lt2", "hyperlink": "hlink", "followedHyperlink": "folHlink"}
 _MAPPED = {"text1": "t1", "background1": "bg1", "text2": "t2", "background2": "bg2", "hyperlink": "hyperlink",
            "followedHyperlink": "followedHyperlink", **{f"accent{n}": f"accent{n}" for n in range(1, 7)}}
 
@@ -190,7 +191,7 @@ class _Styles:
     def named(self, name: str, kind: str = "paragraph"):
         """Word keeps the English name of a built-in style, whatever its language. Only the ID differs."""
         return next((s for s in self.root.iter(q("w:style")) if s.get(q("w:type"), "paragraph") == kind
-                     and find(s, "w:name") is not None and find(s, "w:name").get(VAL, "").lower() == name.lower()), None)
+                     and (label := find(s, "w:name")) is not None and label.get(VAL, "").lower() == name.lower()), None)
 
     def id_of(self, name: str, kind: str = "paragraph") -> str:
         return self.named(name, kind).get(q("w:styleId"))
@@ -216,7 +217,8 @@ class _Styles:
         if self.named(name, kind) is not None:
             return
         if any(self.named(name, k) is not None for k in ("paragraph", "character", "table", "numbering")):
-            raise InputError(f"The template has a style {name} that is not a {kind} style. Give it another name in Word.")
+            raise InputError(f"The template has a style {name} that is not a {kind} style. Give it another name in "
+                             "Word.")
         wanted = re.sub(r"\W", "", name if ours else name.title())
         style_id = next(i for i in (wanted, *(f"{wanted}{n}" for n in range(1, 1000))) if i not in self.by_id)
         based = f'<w:basedOn w:val="{self.id_of(base, kind)}"/>' if base else ""
@@ -234,7 +236,8 @@ class _Styles:
 
         definition, use = next_id("w:abstractNum", "w:abstractNumId"), next_id("w:num", "w:numId")
         content = "".join(f'<w:lvl w:ilvl="{n}"><w:start w:val="1"/>{level}</w:lvl>' for n, level in enumerate(levels))
-        elements = [f'<w:abstractNum {W} w:abstractNumId="{definition}"><w:multiLevelType w:val="multilevel"/>{content}</w:abstractNum>',
+        elements = [f'<w:abstractNum {W} w:abstractNumId="{definition}"><w:multiLevelType w:val="multilevel"/>{content}'
+                    "</w:abstractNum>",
                     f'<w:num {W} w:numId="{use}"><w:abstractNumId w:val="{definition}"/></w:num>']
         for text, before in zip(elements, (("numPicBullet", "abstractNum"), ("numPicBullet", "abstractNum", "num"))):
             self.numbering.insert(sum(local(e) in before for e in self.numbering), etree.fromstring(text))
@@ -269,16 +272,17 @@ def _add_styles(styles: _Styles, accent: str, accent_text: str, text_width: int)
     normal = _size(styles, [], styles.named("Normal"))
     small = min(9.5, normal)
     if styles.named("Normal Table", "table") is None:
-        styles.add("Normal Table", '<w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/>'
-                   '<w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/>'
+        styles.add("Normal Table", '<w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar>'
+                   '<w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/>'
+                   '<w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/>'
                    "</w:tblCellMar></w:tblPr>", None, "table")
         styles.named("Normal Table", "table").set(q("w:default"), "1")
     borders = "".join(f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="auto"/>'
                       for side in ("top", "left", "bottom", "right", "insideH", "insideV"))
     styles.add("Table Grid", f"<w:tblPr><w:tblBorders>{borders}</w:tblBorders></w:tblPr>", "Normal Table", "table")
     for level, size, before, after in ((1, 20, 26, 10), (2, 14, 18, 6), (3, 11.5, 10, 3)):
-        styles.add(f"heading {level}", f'<w:pPr>{keep}{_spacing(before, after)}<w:outlineLvl w:val="{level - 1}"/></w:pPr>'
-                   f"{_font(size, accent, True)}", after="Normal")
+        styles.add(f"heading {level}", f"<w:pPr>{keep}{_spacing(before, after)}"
+                   f'<w:outlineLvl w:val="{level - 1}"/></w:pPr>{_font(size, accent, True)}', after="Normal")
     styles.add("Title", f"<w:pPr>{_spacing(0, 6)}</w:pPr>{_font(34, accent, True)}", after="Normal")
     styles.add("caption", f"<w:pPr>{_spacing(8, 4)}</w:pPr>{_font(small, GREY)}", after="Normal")
     if styles.named("List Bullet") is None:
@@ -290,7 +294,8 @@ def _add_styles(styles: _Styles, accent: str, accent_text: str, text_width: int)
                    f'<w:ind w:left="{left}"/></w:pPr>{_font(bold=level == 1)}', after="Normal")
 
     heading = styles.named("heading 1")
-    numbered = next((n for n in (find(p, "w:numPr/w:numId") for p in styles.properties(heading, PPR)) if n is not None), None)
+    numbers = [find(p, "w:numPr/w:numId") for p in styles.properties(heading, PPR)]
+    numbered = next((n for n in numbers if n is not None), None)
     has_numbers = numbered is not None and numbered.get(VAL) != "0"
     heading_num = None if has_numbers else styles.add_numbering(
         [_level("decimal", "%1", 680, 680), _level("decimal", "%1.%2", 680, 680)])
@@ -302,18 +307,20 @@ def _add_styles(styles: _Styles, accent: str, accent_text: str, text_width: int)
     styles.add(HC_COVER_SUBTITLE, "" if subtitle else f"<w:pPr>{_spacing(0, 24)}</w:pPr>{_font(20)}",
                "Subtitle" if subtitle else "Normal", ours=True, after="Normal")
     styles.add(HC_COVER_DETAIL, f"<w:pPr>{_spacing(0, 3)}{flat}</w:pPr>{_font(colour=GREY)}", ours=True)
-    styles.add(HC_HEADING, f'<w:pPr><w:pageBreakBefore/><w:numPr><w:numId w:val="0"/></w:numPr>{_spacing(0, 10)}{own_start}'
-               '<w:outlineLvl w:val="9"/></w:pPr>', "heading 1", ours=True, after="Normal")
+    styles.add(HC_HEADING, '<w:pPr><w:pageBreakBefore/><w:numPr><w:numId w:val="0"/></w:numPr>'
+               f'{_spacing(0, 10)}{own_start}<w:outlineLvl w:val="9"/></w:pPr>', "heading 1", ours=True, after="Normal")
     if styles.named(HC_APPENDIX) is None:
         letters = styles.add_numbering([_level("upperLetter", "Appendix %1:", 0, 0, '<w:suff w:val="space"/>')])
-        styles.add(HC_APPENDIX, f'<w:pPr><w:pageBreakBefore/><w:numPr><w:numId w:val="{letters}"/></w:numPr>{_spacing(0, 10)}'
-                   f'{flat}<w:outlineLvl w:val="0"/></w:pPr>', "heading 1", ours=True, after="Normal")
-    styles.add(HC_LABEL, f"<w:pPr>{keep}{_spacing(8, 2)}{flat}</w:pPr>{_font(None, accent, True)}", ours=True, after="Normal")
+        styles.add(HC_APPENDIX, f'<w:pPr><w:pageBreakBefore/><w:numPr><w:numId w:val="{letters}"/></w:numPr>'
+                   f'{_spacing(0, 10)}{flat}<w:outlineLvl w:val="0"/></w:pPr>', "heading 1", ours=True, after="Normal")
+    styles.add(HC_LABEL, f"<w:pPr>{keep}{_spacing(8, 2)}{flat}</w:pPr>{_font(None, accent, True)}", ours=True,
+               after="Normal")
     # The space in a table cell comes from the paragraph: Word paints cell padding as a strip of
     # its own, and a hairline shows on screen.
     plain = f'{_spacing(3, 3)}{flat}<w:jc w:val="left"/>'
     styles.add(HC_TABLE_TEXT, f"<w:pPr>{plain}</w:pPr>{_font(small)}", ours=True)
-    styles.add(HC_TABLE_HEADER, f"<w:pPr><w:keepNext/></w:pPr>{_font(None, accent_text, True)}", HC_TABLE_TEXT, ours=True)
+    styles.add(HC_TABLE_HEADER, f"<w:pPr><w:keepNext/></w:pPr>{_font(None, accent_text, True)}", HC_TABLE_TEXT,
+               ours=True)
     styles.add(HC_SEVERITY, f'<w:pPr><w:jc w:val="center"/></w:pPr>{_font(bold=True)}', HC_TABLE_TEXT, ours=True)
     styles.add(HC_CAPTION, "<w:pPr><w:keepNext/></w:pPr>", "caption", ours=True, after="Normal")
     styles.add(HC_NOTE, f"<w:pPr>{_spacing(8, 6)}{flat}</w:pPr>{_font(small, GREY)}", ours=True, after="Normal")
@@ -332,6 +339,11 @@ def _size(styles: _Styles, nearer: list, style) -> float:
 # ---------- the fields a company can use
 
 _TOKEN = re.compile(r"\{\{([^{}]*)\}\}")
+# Word encodes the braces in the address of a link.
+_LINK_TOKEN = re.compile(r"(?:\{|%7B){2}((?:(?!%7[BD])[^{}])*)(?:\}|%7D){2}", re.I)
+# The attributes that a reader or a screen reader sees.
+_ATTRIBUTES = ("string", "descr", "title", "alt", "tooltip", q("w:tooltip"))
+_TABLE_TEXTS = (q("w:tblCaption"), q("w:tblDescription"))
 
 
 def fill_tokens(doc: WordDocument, values: dict[str, str], logo: Path | None) -> None:
@@ -343,33 +355,79 @@ def fill_tokens(doc: WordDocument, values: dict[str, str], logo: Path | None) ->
         for e in root.iter():
             if e.tag == P:
                 found += _TOKEN.findall("".join(map(node_text, own_nodes(e))))
-            found += [t for name in TEXT_ATTRIBUTES for t in _TOKEN.findall(e.get(name, ""))]
-        for rel in part.rels.values():
-            if not rel.is_external and rel.reltype.endswith(("/chart", "/diagramData")):
-                text = " ".join(parse(rel.target_part.blob).itertext())
-                if _TOKEN.search(text):
-                    raise InputError(f"The template has {_TOKEN.search(text)[0]} in a chart or a diagram, where it cannot "
-                                     "be filled in. Put it in the text or in a text box.")
+            found += [t for name in _text_attributes(e) for t in _TOKEN.findall(e.get(name, ""))]
+            found += [unquote(t) for t in _LINK_TOKEN.findall(e.get("href", ""))]
+        found += [unquote(t) for rel in part.rels.values() if rel.is_external
+                  for t in _LINK_TOKEN.findall(rel.target_ref)]
     known = {name.lower(): _plain(value) for name, value in values.items()}
     unknown = [f"{{{{{t}}}}}" for t in dict.fromkeys(found) if _name(t) not in {*known, "logo"}]
     if unknown:
-        raise InputError(f"The template has fields that the builder does not know: {', '.join(unknown)}. Correct or remove "
-                         f"them. The fields are {', '.join(f'{{{{{n}}}}}' for n in (*known, 'logo'))}.")
+        raise InputError(f"The template has fields that the builder does not know: {', '.join(unknown)}. Correct or "
+                         f"remove them. The fields are {', '.join(f'{{{{{n}}}}}' for n in (*known, 'logo'))}.")
+    _refuse_other_places(doc, stories)
     picture = None
     if "logo" in map(_name, found):
         if logo is None:
-            raise InputError("The template has {{logo}}, but there is no logo. Give the picture in the brand file (field "
-                             "logo), or remove {{logo}} from the template.")
+            raise InputError("The template has {{logo}}, but there is no logo. Give the picture in the brand file "
+                             "(field logo), or remove {{logo}} from the template.")
         picture = _Logo(doc, Path(logo), known.get("consultancy", ""))
+
+    def value(match) -> str:
+        return known[_name(match[1])]
+
+    def link_value(match) -> str:
+        return quote(known[_name(unquote(match[1]))], safe="")
+
     for part, root in stories:
         for e in list(root.iter()):
             if e.tag == P:
                 _fill_paragraph(e, known, picture, part)
-            for name in TEXT_ATTRIBUTES:
+            for name in _text_attributes(e):
                 if _TOKEN.search(e.get(name, "")):
-                    e.set(name, _TOKEN.sub(lambda m: known.get(_name(m[1]), ""), e.get(name)))
+                    e.set(name, _TOKEN.sub(value, e.get(name)))
+            if _LINK_TOKEN.search(e.get("href", "")):
+                e.set("href", _LINK_TOKEN.sub(link_value, e.get("href")))
+        for rel in part.rels.values():
+            if rel.is_external and _LINK_TOKEN.search(rel.target_ref):
+                rel._target = _LINK_TOKEN.sub(link_value, rel.target_ref)
         if not hasattr(part, "element"):  # python-docx keeps footnotes as bytes
             part._blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+
+
+def _text_attributes(e) -> tuple:
+    return (*_ATTRIBUTES, VAL) if e.tag in _TABLE_TEXTS else _ATTRIBUTES
+
+
+_PLACES = {"chart": "a chart", "chartshapes": "a drawing on a chart", "diagramData": "a diagram",
+           "diagramDrawing": "a diagram", "diagramLayout": "a diagram", "numbering": "the text of a numbering",
+           "styles": "the name of a style", "theme": "the theme", "fontTable": "the name of a font",
+           "settings": "the settings of the document"}
+
+
+def _refuse_other_places(doc: WordDocument, stories: list) -> None:
+    """Looks for fields where the builder does not fill them in, such as a chart. Nothing may
+    reach a client with {{...}} in it."""
+    places = []
+    for part in doc.part.package.iter_parts():
+        if not part.content_type.endswith("xml"):
+            continue
+        story = any(part is p for p, _ in stories)
+        kind = re.sub(r"\+xml$", "", part.content_type).rsplit(".", 1)[-1]
+        name = _PLACES.get(kind, "a part of the file that has no text")
+        for e in parse(part.blob).iter():
+            texts = [v for k, v in e.attrib.items() if not story or k not in (*_text_attributes(e), "href")]
+            if e.tag == q("a:p"):
+                texts.append("".join(t.text or "" for t in e.iter(q("a:t"))))
+            elif not story or e.tag not in TEXT or next(e.iterancestors(P), None) is None:
+                texts.append(e.text or "")
+            where = name if not story else "a field code" if local(e) in ("instrText", "fldSimple") else "a drawing"
+            places += [f"{m[0]} in {where}" for text in texts for m in _TOKEN.finditer(text)]
+        if not story:
+            places += [f"{{{{{unquote(m[1])}}}}} in a link in {name}" for r in part.rels.values() if r.is_external
+                       for m in _LINK_TOKEN.finditer(r.target_ref)]
+    if places:
+        raise InputError(f"The template has {', '.join(dict.fromkeys(places))}, where it cannot be filled in. Put it "
+                         "in the text or in a text box.")
 
 
 def _stories(doc: WordDocument) -> list:
@@ -450,7 +508,9 @@ class _Logo:
         self.styles = _Styles(doc.styles.element)
         self.name = f"{company} logo" if company else "Logo"
         try:
-            data = clean_picture_bytes(path.read_bytes())
+            data = clean_picture(path.read_bytes())
+            if picture_format(data) not in ("PNG", "JPEG"):
+                raise ValueError("another format")
             self.image = doc.part.package.get_or_add_image_part(io.BytesIO(data))
             self.ratio = self.image.image.px_width / self.image.image.px_height
         except OSError as e:
@@ -462,9 +522,12 @@ class _Logo:
         ids = [number(e.get("id")) for _, root in _stories(doc) for e in root.iter(q("wp:docPr"))]
         self.next_id = max(ids, default=0) + 1
         setup = [e for e in doc.element.body.iter(SECTPR)]
-        self.widest = min(number(find(s, "w:pgSz").get(q("w:w")), 12240) - number(find(s, "w:pgMar").get(q("w:left")), 1440)
-                          - number(find(s, "w:pgMar").get(q("w:right")), 1440) for s in setup
-                          if find(s, "w:pgSz") is not None and find(s, "w:pgMar") is not None) * TWIP
+        widths = []
+        for size, margins in ((find(s, "w:pgSz"), find(s, "w:pgMar")) for s in setup):
+            if size is not None and margins is not None:
+                sides = sum(number(margins.get(q(f"w:{side}")), 1440) for side in ("left", "right"))
+                widths.append(number(size.get(q("w:w")), 12240) - sides)
+        self.widest = min(widths) * TWIP
 
     def drawing(self, part, node, p):
         run = node.getparent()
