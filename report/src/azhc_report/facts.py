@@ -329,6 +329,10 @@ def display(check_id: str, field: str, value, evidence: Evidence, row: Row | Non
         return _scope(text, evidence)
     if field == "ResourceType":
         return RESOURCE_TYPES.get(text.lower(), text)
+    if field == "PublicNetworkAccess" and text.lower() == "true":
+        return "Enabled"  # the public data endpoint of a SQL Managed Instance, which the collector writes as True
+    if field in ("Source", "DestinationPorts"):
+        return ", ".join(part.strip() for part in text.split(","))  # with a space, so that a line breaks between two values
     if field == "SoftDeleteEnabled":
         return _soft_delete(text, evidence, row)
     if field == "MissingTags" and text == "(no tags)":
