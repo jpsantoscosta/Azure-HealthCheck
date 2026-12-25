@@ -17,17 +17,27 @@ What it does not do:
 - Windows PowerShell 5.1 or PowerShell 7, for the commands below.
 - Python 3.11 or later.
 - [uv](https://docs.astral.sh/uv/). It downloads the Python packages the first time you run the builder.
-- A clone of this repository from the same release as the module that collected the evidence.
+- A clone of the `main` branch of this repository. The builder compares its check catalog with the one that the evidence was collected with. It stops when the first number of the version differs, or when the evidence has a check that the builder does not know. When only the second number differs, it gives a warning.
 - Microsoft Word on Windows, if you want the contents list filled in or a PDF. Without Word the builder still writes the report.
 
 ## From evidence to report
 
-Collect the evidence with the module, as the [README](../README.md) describes, and put the `.evidence.json` file in a folder for this client. Open PowerShell in the root of the clone. Change the first line to your own folder.
+Collect the evidence with the module, as the [README](../README.md) describes, and put the `.evidence.json` file in a folder for this client. Open PowerShell in the root of the clone.
+
+Run this in every new PowerShell window, and again after each collection. It changes no files. Change the two paths to your own. `$brand` is only needed for [your company's look](#your-companys-look).
 
 ```powershell
 $folder = "C:\HealthChecks\client"
+$brand = "C:\HealthChecks\company\brand.yaml"
 $evidence = (Get-ChildItem $folder -Filter *.evidence.json | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
-Copy-Item examples\engagement.example.yaml "$folder\engagement.yaml"
+```
+
+For a new client, copy the example engagement file. A file that is already there is left as it is.
+
+```powershell
+if (-not (Test-Path "$folder\engagement.yaml")) {
+    Copy-Item examples\engagement.example.yaml "$folder\engagement.yaml"
+}
 ```
 
 1. Write the findings file. It lists every check that failed.
@@ -47,6 +57,8 @@ Copy-Item examples\engagement.example.yaml "$folder\engagement.yaml"
    ```powershell
    uv run --project report azhc-report build --engagement "$folder\engagement.yaml" --findings "$folder\findings.yaml" --evidence $evidence
    ```
+
+Each command prints the tenant ID and the names of the subscriptions in the evidence. `validate` and `build` also print the client. Check that they belong together.
 
 The report is saved beside the engagement file. Its name is made from the client, the title, the month and the version, for example `<Client> - Azure Health Check - Jun 2027 - v0.1.docx`. Give the document a new version for each report you send.
 
@@ -93,13 +105,15 @@ revisions:
     change: "First draft"
 ```
 
-`examples/engagement.example.yaml` has the other fields: the consultancy, approvers, distribution, scope, requirements and assumptions. A field you leave blank is left out of the report. Keep the quotes around the version, because 0.10 without quotes is a number and can lose its zero.
+`examples/engagement.example.yaml` has the other fields: the consultancy, approvers, distribution, scope, requirements and assumptions. A field you leave blank is left out of the report. Write the client's tenant ID in `tenantId`, under `client`. It is optional. With it, `validate` and `build` stop when the evidence is from another tenant.
+
+Keep the quotes around the version, because 0.10 without quotes is a number and can lose its zero. `validate` gives a warning when the version is not in `revisions`, or when the date of the document is before the evidence was collected.
 
 The signature column is always empty in the report. People sign there by hand.
 
 ## The findings file
 
-`draft` writes `findings.yaml` with one block for each failed check. The comments above each block quote the criterion and the recommendation of the catalog. In every text field, one line that starts with `-` is one paragraph.
+`draft` writes `findings.yaml` with one block for each failed check. The comments above each block quote the criterion and the recommendation of the catalog.
 
 Write these parts:
 
@@ -110,7 +124,11 @@ Write these parts:
 - `actionPlan`: the steps, in order. Every finding in the report needs a step that names it.
 - `openQuestions`: what the evidence does not answer.
 
-Put IDs such as STG-003 in your text as they are. They become links in the report. Leave `basis`, `asked`, `draftKey` and everything under `evidence` at the top as `draft` wrote them.
+These fields take a list, where each line that starts with `-` is one paragraph: `opening`, `environmentSummary`, each entry of `sections`, `observation` and `recommendation`.
+
+These fields take one text: `text` in `priorities`, `action`, `question`, `how`, `reason`, and `title`, `why` and `affected` in your own findings.
+
+Put IDs such as STG-003 in your text as they are. They become links in the report. `validate` gives a warning when your text names a check that has no finding in the report, and says why there is none. Leave `basis`, `asked`, `draftKey` and everything under `evidence` at the top as `draft` wrote them.
 
 The summary looks like this. `checks` lists the findings that the point is about.
 
@@ -123,11 +141,11 @@ executiveSummary:
       checks: [STG-003]
 ```
 
-To leave a finding out of the report, set `include: false`. `validate` gives a warning, so that it is never left out by accident. You can also change `severity` to Red, Amber or Green.
+To leave a finding out of the report, set `include: false`. `validate` gives a warning, so that it is never left out by accident. You can also change `severity` to Red, Amber or Green. `validate` gives a warning when it is lower than the default of the check.
 
 ### The action plan
 
-`after` holds the numbers of the steps that must come first. The first step is 1. The owner and the date stay empty in the report for the client to fill in.
+`after` holds the numbers of the steps that must come first. The first step is 1. The owner and the date stay empty in the report for the client to fill in. If you remove or move a step, the numbers of the steps after it change, so check the numbers under `after` in the later steps.
 
 ```yaml
 actionPlan:
@@ -152,7 +170,7 @@ openQuestions:
 
 ### Accepted risks
 
-When the client accepts a risk for one resource, add it to the finding. All four fields are required. The resource stays in the report and is shown as accepted. The review date cannot be before the date of the document.
+When the client accepts a risk for one resource, add it to the finding. This works for findings from checks. Your own findings, with an ID that starts with CON, cannot have exceptions. All four fields are required. The resource stays in the report and is shown as accepted. The review date cannot be before the date of the document.
 
 ```yaml
 findings:
@@ -195,16 +213,22 @@ Run `draft` again after you add one, so that it counts the rows. Then add a step
 
 If the finding does not come from the evidence file, leave `evidence` out and say what is affected in words, for example `affected: "<2 virtual machines>"`.
 
+With `include: false`, the report does not mention your finding at all. A failed check that you leave out is different: Appendix B still shows it as "Not in this report".
+
 ### When you collect the evidence again
 
-Run `draft` again with the new evidence and the same findings file. Your text and comments stay.
+Put the new evidence file in the same folder. Run the block that sets `$folder` and `$evidence` first, so that `$evidence` is the new file. Then run `draft` again with the same findings file. Your text and comments stay.
 
 - A finding whose resources changed gets `recheck: true`. Read its wording against the new evidence, correct it, and set `recheck: false`. `build` stops until you do.
-- A finding that is gone gets `include: false` and a comment. Look for text and actions that still mention it.
+- A finding that is gone gets `include: false` and a comment. Remove the text and actions that still mention it, and check the numbers under `after` in the later steps.
 - A new finding is added with empty wording.
-- `reviewedBy` is cleared after any of these, because someone must review the report again.
+- `reviewedBy` is cleared, also when no finding changed, because someone must review the report again.
 
-Use one findings file for each client. The builder refuses evidence from another tenant.
+Read the opening, the environment summary and the section introductions again after every collection, and any dates and percentages in your text. `draft` cannot see whether they are still right.
+
+`draft` gives a warning when the evidence is older than the evidence the file was written for. If you run it again on the same evidence, `reviewedBy` stays.
+
+Use one findings file for each client. The builder refuses evidence from another tenant. `draft` also refuses a file that has wording and no `evidence.tenantId`, because it cannot tell which tenant the wording is about.
 
 ### Draft and Final
 
@@ -218,10 +242,13 @@ Then set `status: "Final"` and the new version in `engagement.yaml`, and add a r
 
 ## Your company's look
 
-Copy the example brand file once and use it for every client. Keep it outside the clone.
+Keep one brand file for all clients, in a folder of its own outside the clone. `$brand` holds its path. Copy the example once. A file that is already there is left as it is.
 
 ```powershell
-Copy-Item examples\brand.example.yaml "$folder\brand.yaml"
+if (-not (Test-Path $brand)) {
+    New-Item -ItemType Directory -Force (Split-Path $brand)
+    Copy-Item examples\brand.example.yaml $brand
+}
 ```
 
 All fields are optional. A path starts from the folder that holds the brand file.
@@ -234,10 +261,10 @@ accentText: "FFFFFF"
 ```
 
 ```powershell
-uv run --project report azhc-report build --engagement "$folder\engagement.yaml" --findings "$folder\findings.yaml" --evidence $evidence --brand "$folder\brand.yaml" --overwrite
+uv run --project report azhc-report build --engagement "$folder\engagement.yaml" --findings "$folder\findings.yaml" --evidence $evidence --brand $brand --overwrite
 ```
 
-`severity` in the brand file changes the names and colours of Red, Amber and Green. If you change a name, use the new name in your own text too, because the builder does not change your text.
+`severity` in the brand file changes the names and colours of Red, Amber and Green. The three names must differ, and a severity cannot take the name of another one. If you change a name, use the new name in your own text too, because the builder does not change your text.
 
 ### Prepare the Word document
 
@@ -292,6 +319,11 @@ The contents list and the page numbers need Word, because only Word knows where 
 | `recheck is true.` | Compare the wording with the new evidence, then set `recheck: false` |
 | `the wording was written for different evidence` | Run `draft` again with this evidence |
 | `Findings file: it was written for tenant` | You gave the evidence of one client and the findings of another. Use files of one client |
+| `Engagement file, client.tenantId` | The evidence is from another tenant than the client's. Use the evidence of this client, or correct the ID |
+| `evidence.tenantId is missing and the file has wording` | If the wording is about the tenant that the message names, write that ID in `evidence.tenantId`. If not, use a new findings file |
+| `has no finding in the report, because` | A warning. The message says why. Check that your text is right about that check |
+| `and the default is` | A warning. You lowered the severity. Check that you meant to |
+| `looks like a placeholder.` | A warning. Write your own text there |
 | `reviewedBy is empty and document.status is Final.` | Write who reviewed the report, or set the status to Draft |
 | `there is a long dash.` | Use a comma or a full stop |
 | `looks like a resource name and is not in the evidence.` | A warning. Check the spelling of the name |
