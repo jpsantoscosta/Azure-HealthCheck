@@ -1,12 +1,12 @@
 """The rules that stop a report from being built, and the ones that only warn."""
 import difflib
+import itertools
 import re
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
 
 from .clean import is_web_address
-from .facts import REGIONS, acceptance, consultant_check, fingerprint, shortened, unassessed, unread
-from .model import (Brand, Catalog, Check, Engagement, Evidence, Findings, InputError, check_versions)
+from .facts import REGIONS, SEVERITY_ORDER, acceptance, consultant_check, fingerprint, shortened, unassessed, unread
+from .model import (Brand, Catalog, Check, Engagement, Evidence, Findings, InputError, check_versions, moment)
 
 # The words that docs/writing-style.md says to avoid. A test compares this with the document.
 AVOID = (
@@ -26,6 +26,9 @@ _ID = re.compile(r"(?<![\w.])(?:GOV|CMP|STG|NET|BCR|SEC|ENT|CON)-\d+(?!\w)", re.
 _TERMS = re.compile(r"(?i:\bhighly[ -]available\b|\bcloud security posture management\b)"
                     r"|\bEnhanced (?i:(?:backup )?policy)\b")
 _ADDRESS = re.compile(r"https?://\S+|www\.\S+|\S+@\S+")
+# A blank of the guide or an example, such as <What was read>. In "< 5 ms and > 2 GB" a space or a number stands
+# where a blank has its first or last letter.
+_PLACEHOLDER = re.compile(r"(?<![\w<>])<(?=[^<>]*[^\W\d_]{2})\w(?:[^<>]*[^\s<>])?>(?!\s*[\d=>])(?!\w)")
 _WORD = re.compile(r"[^\W_](?:[\w-]*[^\W_])?")
 _DASHES = ("\u2013", "\u2014")
 
@@ -67,6 +70,7 @@ class _Text:
     where: str
     value: str
     wording: bool = True  # prose: checked for words to avoid and resource names. Names and titles are not
+    about: str = ""  # the check or finding that an open question is related to
 
 
 def _natural(text: str) -> list:
@@ -82,15 +86,6 @@ class _Messages:
 
     def sorted(self) -> list[str]:
         return sorted(self.found, key=self.found.get)
-
-
-def _moment(text: str) -> datetime | None:
-    """A time as a moment, so that two ways of writing it compare as equal. UTC when no zone is given."""
-    try:
-        found = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return found if found.tzinfo else found.replace(tzinfo=timezone.utc)
 
 
 def _strings(value):
@@ -202,24 +197,37 @@ class _Validation:
             # Rank before the catalog: nothing else matters if this is another client's file.
             self.errors.add(_INPUTS, "", f"Findings file: it was written for tenant {theirs}, and the "
                             f"evidence is from tenant {ours}. Use the evidence and findings of one client.")
+        theirs = self.engagement.client.tenant_id.strip()
+        if theirs and theirs.lower() != ours.lower():
+            self.errors.add(_INPUTS, "", f"Engagement file, client.tenantId: it is {theirs}, and the evidence is from "
+                            f"tenant {ours}. Use the evidence of this client, or correct the ID.")
         ours, theirs = self.evidence.run["startedUtc"], self.findings.evidence_started_utc
-        if self.same_tenant and _moment(ours) != _moment(theirs):
+        if self.same_tenant and moment(ours) != moment(theirs):
             self.errors.add(_INPUTS, "started", f"Findings file: evidence.startedUtc is {theirs}, and the evidence "
                             f"was collected at {ours}. Run draft again.")
         day = self.engagement.document.date
         if not 1980 <= day.year <= 2107:  # what the dates in a Word file, which is a zip file, can hold
             self.errors.add(_ENGAGEMENT, "", f"Engagement file, document.date: a Word file cannot have the date {day}. "
                             "Correct the year.")
+        collected = moment(ours)
+        if collected and day < collected.date():
+            self.warnings.add(_ENGAGEMENT, "", f"Engagement file, document.date: {day} is before the evidence was "
+                              f"collected, on {collected.date()}. Check the date.")
+        version = self.engagement.document.version
+        if version not in [r.version for r in self.engagement.revisions]:
+            self.warnings.add(_ENGAGEMENT, "", f"Engagement file, document.version: {version} is not in revisions. "
+                              "Add a revision for it.")
         if self.engagement.document.status == "Final" and not (self.findings.reviewed_by or "").strip():
             self.errors.add(_ENGAGEMENT, "", "Findings file: reviewedBy is empty and document.status is Final. "
                             "Write who reviewed the report, or set the status to Draft.")
 
     # Wording
 
-    def wording(self, rank: int, key: str, where: str, values: list[str], required: bool = True) -> None:
+    def wording(self, rank: int, key: str, where: str, values: list[str], required: bool = True,
+                about: str = "") -> None:
         if required and not any(v.strip() for v in values):
             self.errors.add(rank, key, f"{where}: the text is empty. Write it.")
-        self.texts += [_Text(rank, key, where, value) for value in values]
+        self.texts += [_Text(rank, key, where, value, about=about) for value in values]
 
     def summaries(self) -> None:
         f = self.findings
@@ -243,7 +251,9 @@ class _Validation:
         if id not in self.ids:
             problem = "is not a check or a finding. Correct the ID or remove it."
         elif id in self.excluded:
-            problem = "is left out of the report (include: false). Remove it here."
+            problem = "is left out of the report (include: false). Remove it here"
+            problem += (", or remove the step and check the numbers under after in the later steps."
+                        if rank == _ACTION else ".")
         elif id not in self.included:
             problem = "has no finding in this file. Remove it or correct the ID."
         else:
@@ -273,6 +283,9 @@ class _Validation:
                     self.run_draft(id, "it is marked as gone, and the evidence shows the check failing")
                 continue
             self.common(id, finding)
+            default = self.catalog.entries[id].severity
+            if default and SEVERITY_ORDER.index(finding.severity) > SEVERITY_ORDER.index(default):
+                self.warnings.add(_FINDING, id, f"{id} is {finding.severity}, and the default is {default}.")
             for risk in finding.exceptions:
                 self.texts += [_Text(_FINDING, id, f"{id} exceptions", risk.reason),
                                _Text(_FINDING, id, f"{id} exceptions", risk.accepted_by, False)]
@@ -413,11 +426,26 @@ class _Validation:
     def open_questions(self) -> None:
         for number, question in enumerate(self.findings.open_questions, 1):
             where, key = f"openQuestions {number}", str(number)
-            self.wording(_QUESTION, key, f"{where} question", [question.question])
-            self.wording(_QUESTION, key, f"{where} how", [question.how])
+            self.wording(_QUESTION, key, f"{where} question", [question.question], about=question.related)
+            self.wording(_QUESTION, key, f"{where} how", [question.how], about=question.related)
             if question.related and question.related not in self.ids:
                 self.errors.add(_QUESTION, key, f"{where} related: {question.related} is not a check or a "
                                 "finding. Correct the ID or remove it.")
+
+    # The brand
+
+    def labels(self) -> None:
+        """Two severities must not look like one another in the report."""
+        shown = {name: " ".join(style.label.split()) or name for name, style in self.brand.severity.items()}
+        for name, label in shown.items():
+            other = next((o for o in shown if o != name and o.lower() == label.lower()), None)
+            if other:
+                self.errors.add(_BRAND, name, f"Brand file, severity.{name}.label: {label} is the name of another "
+                                "severity. Use a different name.")
+        for (one, label), (two, same) in itertools.combinations(shown.items(), 2):
+            if label.lower() == same.lower() and label.lower() not in map(str.lower, shown):
+                self.errors.add(_BRAND, one, f"Brand file, severity: {one} and {two} are both called {label}. "
+                                "Give each its own name.")
 
     # All the text
 
@@ -445,6 +473,11 @@ class _Validation:
                 self.unknown_ids(_Text(_FINDING, id, id, value), in_evidence)
         for text in self.texts:
             self.unknown_ids(text, in_evidence)
+            self.no_finding(text, in_evidence)
+            blanks = dict.fromkeys(_PLACEHOLDER.findall(_ADDRESS.sub(" ", text.value)))
+            if blanks:
+                self.warnings.add(text.rank, text.key, f"{text.where}: {', '.join(blanks)} looks like a placeholder. "
+                                  "Write your own text there.")
             own = quoted.sub(" ", _ADDRESS.sub(" ", text.value))
             if any(dash in own for dash in _DASHES):
                 self.errors.add(text.rank, text.key, f"{text.where}: there is a long dash. Use a comma, "
@@ -461,6 +494,33 @@ class _Validation:
                                           "name and is not in the evidence. Check the spelling.")
 
     def unknown_ids(self, text: _Text, known: set[str]) -> None:
+        for id in self.ids_in(text, known):
+            if id.upper() not in self.ids:
+                self.errors.add(text.rank, text.key, f"{text.where}: {id} is not a check or a finding. "
+                                "Correct the ID or remove it.")
+
+    def no_finding(self, text: _Text, known: set[str]) -> None:
+        """The text names a check or a finding that the reader will not find in the report."""
+        for id in map(str.upper, self.ids_in(text, known) if self.same_tenant else ()):
+            entry, check = self.catalog.entries.get(id), self.evidence.checks.get(id)
+            if id not in self.ids or id in self.included or entry and entry.kind != "check" or id == text.about:
+                continue
+            if entry and unassessed(check):
+                if text.rank == _QUESTION:  # what an open question is for
+                    continue
+                reason = _NOT_FAILED["NotAssessed" if check else None]
+            elif entry and check.status != "Fail":
+                reason = _NOT_FAILED[check.status]
+            elif id in self.excluded:
+                reason = "it is left out (include: false)"
+            else:  # it failed and is not in the file, which is an error of its own
+                continue
+            self.warnings.add(text.rank, text.key, f"{text.where}: {id} has no finding in the report, because "
+                              f"{reason}. Check that the text is right.")
+
+    def ids_in(self, text: _Text, known: set[str]) -> list[str]:
+        """The IDs in the text, without those that are part of a resource name in the evidence."""
+        found = []
         value = _ADDRESS.sub(" ", text.value)
         names = [word.span() for word in _WORD.finditer(value) if word.group().lower() in known]
         for match in _ID.finditer(value):
@@ -468,9 +528,9 @@ class _Validation:
             # After a hyphen, small letters are the end of a resource name (rg-sec-042), capitals are an ID.
             if value[start - 1:start] == "-" and not id[:3].isupper():
                 continue
-            if id.upper() not in self.ids and not any(a <= start and match.end() <= b for a, b in names):
-                self.errors.add(text.rank, text.key, f"{text.where}: {id} is not a check or a finding. "
-                                "Correct the ID or remove it.")
+            if not any(a <= start and match.end() <= b for a, b in names):
+                found.append(id)
+        return found
 
     # Coverage
 
@@ -504,6 +564,7 @@ def validate(engagement: Engagement, findings: Findings, evidence: Evidence, cat
     v.consultant_findings()
     v.action_plan()
     v.open_questions()
+    v.labels()
     v.text_rules()
     coverage = v.coverage()
     return Report(v.errors.sorted(), v.warnings.sorted(), coverage)

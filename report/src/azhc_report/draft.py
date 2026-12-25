@@ -5,12 +5,12 @@ import os
 import re
 import tempfile
 import textwrap
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 
 from .facts import SEVERITY_ORDER, consultant_check, fingerprint, shortened, subscription_name, unassessed
-from .model import Catalog, Check, Evidence, InputError, check_versions, load_findings
+from .model import Catalog, Check, Evidence, Findings, InputError, check_versions, load_findings, moment
 from .yamlpatch import CannotPatch, Patch
 
 _GONE = "# Gone: not in the evidence collected on {}."
@@ -46,6 +46,9 @@ class DraftResult:
     questions_answered: int  # earlier questions about something that has now been read
     review_cleared: bool
     questions_reopened: int  # earlier questions that apply again
+    new_run: bool = False  # the file was written for another collection
+    counted: tuple[str, ...] = ()  # consultant findings whose rows were counted for the first time
+    newer: str = ""  # when that collection started, if it is later than this evidence
 
 
 def _catalog_comment(entry) -> list[str]:
@@ -116,6 +119,7 @@ class _Update:
         self.wanted: dict[str, dict] = {}  # open questions that the evidence calls for, by draftKey
         self.gone: list[str] = []
         self.changed: list[str] = []
+        self.counted: list[str] = []  # consultant findings that had no basis yet
 
     def entries(self, block: str) -> dict:
         return self.patch.data.get(block) or {}
@@ -144,6 +148,7 @@ class _Update:
         numbers = {"rows": rows, "evaluated": check.evaluated, "fingerprint": fingerprint(check.rows)}
         if not basis:  # a consultant finding that draft has not seen before
             self.patch.put(path, "basis", numbers)
+            self.counted.append(id)
             if not rows:
                 self.exclude(path, id)
             return
@@ -178,11 +183,22 @@ class _Update:
         self.gone.append(id)
 
 
+def _has_wording(findings: Findings) -> bool:
+    """Whether the file holds text about a tenant, so that it matters whose it is."""
+    texts = [*findings.opening, *findings.environment_summary, *(p.text for p in findings.priorities),
+             *(text for section in findings.sections.values() for text in section),
+             *(text for q in findings.open_questions for text in (q.question, q.how)),
+             *(a.action for a in findings.action_plan)]
+    for finding in (*findings.findings.values(), *findings.consultant_findings.values()):
+        texts += [*finding.observation, *finding.recommendation]
+    return bool(findings.consultant_findings) or any(text.strip() for text in texts)
+
+
 def draft(evidence: Evidence, catalog: Catalog, existing: Path | None) -> DraftResult:
     """The new text of the findings file. `existing` is the file to bring up to date; it is only read."""
     check_versions(evidence, catalog)
     started, version = evidence.run["startedUtc"], evidence.catalog_version
-    consultant_findings = {}
+    consultant_findings, changed_run, newer = {}, False, ""
     if existing is None:
         text = _NEW_FILE.format(started=started, version=version,
                                 sections="".join(f"  {s}: []\n" for s in catalog.sections))
@@ -195,10 +211,19 @@ def draft(evidence: Evidence, catalog: Catalog, existing: Path | None) -> DraftR
             raise InputError(f"{existing}: this findings file belongs to another tenant. It was written for "
                              f"tenant {theirs}, and the evidence is from tenant {ours}. Use a new findings "
                              "file for this evidence.")
-        new_run, consultant_findings = current.evidence_started_utc != started, current.consultant_findings
+        if not theirs and _has_wording(current):
+            raise InputError(f"{existing}: evidence.tenantId is missing and the file has wording, so draft cannot tell "
+                             f"which tenant the wording is about. The evidence is from tenant {ours}. If the wording "
+                             "is about that tenant, write its ID in evidence.tenantId and run draft again. If not, use "
+                             "a new findings file.")
+        before, now = moment(current.evidence_started_utc), moment(started)
+        changed_run = new_run = before != now or before is None and current.evidence_started_utc != started
+        newer = current.evidence_started_utc if before and now and now < before else ""
+        consultant_findings = current.consultant_findings
         text = existing.read_bytes().decode("utf-8-sig")
     try:
-        return _draft(_Update(text, evidence, new_run), catalog, consultant_findings, existing)
+        result = _draft(_Update(text, evidence, new_run), catalog, consultant_findings, existing)
+        return replace(result, new_run=changed_run, newer=newer)
     except CannotPatch as e:
         raise InputError(f"{existing}: draft cannot update field {e} safely, so it has not changed the file. "
                          "Look for YAML anchors (&), aliases (*) and blocks marked |+ there, and write "
@@ -252,12 +277,13 @@ def _draft(update: _Update, catalog: Catalog, consultant_findings: dict, existin
     if asked or update.asked:
         patch.put(("evidence",), "asked", sorted(asked))
 
+    # A new collection has new dates and counts, and the summaries were written for the old one.
     review_cleared = bool(patch.data.get("reviewedBy")) and bool(
-        added or update.gone or update.changed or questions or reopened or answered)
+        update.new_run or added or update.gone or update.changed or questions or reopened or answered)
     if review_cleared:
         patch.put((), "reviewedBy", None)
     return DraftResult(patch.result(), added, update.gone, update.changed, len(questions), answered,
-                       review_cleared, reopened)
+                       review_cleared, reopened, counted=tuple(update.counted))
 
 
 def _questions(update: _Update, scopes: dict[str, tuple]) -> tuple[list[dict], int, list[str], int]:

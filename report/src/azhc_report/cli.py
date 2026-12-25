@@ -6,9 +6,10 @@ from pathlib import Path
 
 from .brand import Template, open_template
 from .draft import DraftResult, draft, save
+from .facts import shortened, subscription_name
 from .finish import DONE, WORD_OPEN, finish, make_pdf
-from .model import (REPO, Brand, InputError, check_versions, load_brand, load_catalog, load_engagement,
-                    load_evidence, load_findings)
+from .model import (REPO, Brand, Evidence, InputError, check_versions, load_brand, load_catalog,
+                    load_engagement, load_evidence, load_findings)
 from .render import file_name, render, to_bytes
 from .validate import coverage_line, validate
 
@@ -69,8 +70,18 @@ def _load(arguments) -> tuple:
     return engagement, findings, evidence, load_catalog(), brand
 
 
+def _show_source(evidence: Evidence) -> None:
+    """Whose evidence it is, so that the files of another client are noticed."""
+    names = [shortened(subscription_name(s["id"], evidence), None) for s in evidence.run["subscriptions"]]
+    print(f"Tenant: {shortened(evidence.run['tenantId'], None)}")
+    print(f"Subscription{'s' if len(names) != 1 else ''}: {', '.join(names) or 'none'}")
+
+
 def _check(inputs: tuple) -> bool:
     """Shows everything that is wrong with the inputs. True when that stops the report."""
+    engagement, _, evidence, *_ = inputs
+    print(f"Client: {shortened(engagement.client.name, None)}")
+    _show_source(evidence)
     report = validate(*inputs)
     for label, messages in (("Error", report.errors), ("Warning", report.warnings)):
         for message in messages:
@@ -200,8 +211,13 @@ def _draft(evidence_path: Path, findings: Path) -> None:
         raise InputError(f"{evidence_path}: {e}") from e
     for warning in warnings:
         print(f"Warning: {evidence_path}: {warning}")
+    _show_source(evidence)
     existing = findings if findings.exists() else None
     result = draft(evidence, catalog, existing)
+    if result.newer:
+        print(f"Warning: {evidence_path}: this evidence was collected at {evidence.run['startedUtc']}, which is "
+              f"older than the evidence that {findings.name} was written for ({result.newer}). Check that you gave "
+              "the right file.")
     if existing and result.text.encode("utf-8") == findings.read_bytes().removeprefix(b"\xef\xbb\xbf"):
         print(f"Nothing to change: {findings} already matches this evidence.")
         return
@@ -213,7 +229,8 @@ def _draft(evidence_path: Path, findings: Path) -> None:
 def _summary(result: DraftResult) -> None:
     for label, ids in (("New findings", result.added),
                        ("Changed, now recheck: true", result.changed),
-                       ("Gone from the evidence, now include: false", result.gone)):
+                       ("Gone from the evidence, now include: false", result.gone),
+                       ("Counted for the first time", result.counted)):
         if ids:
             print(f"{label}: {', '.join(ids)}")
     if result.questions_added:
@@ -225,15 +242,20 @@ def _summary(result: DraftResult) -> None:
         print("reviewedBy has been cleared, because the file needs to be reviewed again.")
     if result.questions_reopened:
         print(f"Open questions that apply again: {result.questions_reopened}. Check what they say.")
-    if not (result.added or result.changed or result.gone or result.questions_added
+    if not (result.added or result.changed or result.gone or result.counted or result.questions_added
             or result.questions_answered or result.questions_reopened):
-        print("No finding or question changed.")
+        print("The findings and open questions are the same as before, but the evidence is from another collection."
+              if result.new_run else "No finding or question changed.")
+    if result.new_run:
+        print("Read these again, because they were written for another collection: the opening, the environment "
+              "summary, the section introductions, and any dates and percentages in your text.")
     steps = []
     if result.added:
         steps.append("write the empty wording")
     if result.changed:
         steps.append("check the wording of each changed finding against the evidence, then set recheck: false")
     if result.gone:
-        steps.append("look for text and actions that still mention a finding that is gone")
+        steps.append("remove the text and actions that still mention a finding that is gone, and check the numbers "
+                     "under after in the later steps")
     if steps:
         print(f"Next: {'; '.join(steps)}.")

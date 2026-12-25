@@ -3,7 +3,7 @@ import difflib
 import json
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import jsonschema
@@ -73,6 +73,7 @@ class Client:
     name: str
     short_name: str
     reference: str
+    tenant_id: str = ""  # optional: the evidence must come from it
 
 
 @dataclass(frozen=True)
@@ -291,6 +292,15 @@ def check_versions(evidence: Evidence, catalog: Catalog) -> list[str]:
     if found[1] != own[1]:
         return [f"{text} Check that the report covers the checks you expect."]
     return []
+
+
+def moment(text: str) -> datetime | None:
+    """A time as a moment, so that two ways of writing it compare as equal. UTC when no zone is given."""
+    try:
+        found = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return found if found.tzinfo else found.replace(tzinfo=timezone.utc)
 
 
 class _Float(float):
@@ -520,7 +530,8 @@ def load_engagement(path: Path) -> Engagement:
                 for p in data.get(key, [])]
 
     return Engagement(
-        Client(client["name"], client.get("shortName", ""), client.get("reference", "")),
+        Client(client["name"], client.get("shortName", ""), client.get("reference", ""),
+               client.get("tenantId", "")),
         data.get("consultancy", {}).get("name", ""),
         DocumentInfo(document["title"], _version(document["version"]), document["status"],
                      date.fromisoformat(document["date"]), document["author"]),

@@ -8,6 +8,8 @@ client:
   # Optional.
   shortName: ""
   reference: ""
+  # The ID of the client's tenant. The builder then refuses evidence from another one.
+  tenantId: ""
 
 consultancy:
   name: ""

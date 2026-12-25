@@ -227,7 +227,7 @@ def matching_rows(risk: AcceptedRisk, check: Check) -> list[Row]:
             matches = f"the exception for {risk.resource!r} matches {len(rows)} rows"
             if not any(r.resource_id for r in rows):
                 raise InputError(f"{matches} that have no resource ID. These rows cannot be told apart by name, "
-                                 "so the exception cannot be recorded for only one of them.")
+                                 "so the exception cannot be recorded for only one of them. Remove the exception.")
             raise InputError(f"{matches}. Write the full resource ID instead, which accepts every row of that "
                              "resource.")
     if not rows:
