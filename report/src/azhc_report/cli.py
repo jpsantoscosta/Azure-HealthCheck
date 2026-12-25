@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .brand import Template, open_template
 from .draft import DraftResult, draft, save
+from .finish import DONE, NO_WORD, WORD_OPEN, finish
 from .model import (REPO, Brand, InputError, check_versions, load_brand, load_catalog, load_engagement,
                     load_evidence, load_findings)
 from .render import file_name, render, to_bytes
@@ -29,7 +30,10 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--brand", type=Path, help="the brand file of your company")
     command.add_argument("--out", type=Path,
                          help="the folder for the report (default: the folder of the engagement file)")
-    command.add_argument("--overwrite", action="store_true", help="replace a report that has the same file name")
+    command.add_argument("--overwrite", action="store_true", help="replace a report or PDF that has the same file name")
+    command.add_argument("--pdf", action="store_true", help="also save a PDF beside the report, which needs Word")
+    command.add_argument("--no-word", action="store_true",
+                         help="do not have Word fill in the contents list and page numbers now")
     for stream in (sys.stdout, sys.stderr):
         # A path with letters that the console lacks must not stop the command after the file is written.
         if hasattr(stream, "reconfigure"):
@@ -76,7 +80,10 @@ def _check(inputs: tuple) -> bool:
 
 
 def _build(arguments) -> int:
-    """Exit code 0 when the report is written, 1 when validate finds errors, 2 for anything else."""
+    """Exit code 0 when the report is written, 1 when validate finds errors, 2 for anything else. That
+    includes a Word step that failed: the report is there then, and the message says so."""
+    if arguments.pdf and arguments.no_word:
+        raise InputError("--pdf needs Word, so it cannot be used with --no-word. Leave one of them out.")
     folder = arguments.out or arguments.engagement.parent
     _refuse_clone(folder, "report")
     if not folder.is_dir():
@@ -92,11 +99,30 @@ def _build(arguments) -> int:
         raise InputError(f"{path}: this path has {length} characters, and Word opens no more than {WORD_PATH}. Give a "
                          "folder with a shorter path with --out.")
     _refuse_existing(path, arguments.overwrite)
+    pdf = path.with_suffix(".pdf") if arguments.pdf else None
+    if pdf and pdf.exists() and not arguments.overwrite:
+        raise InputError(f"{pdf}: this PDF exists already. Give --overwrite to replace it, or a new version in the "
+                         "engagement file.")
     template = open_template(brand)
     _show_kept(template, brand, engagement.document.status)
     save(to_bytes(render(*inputs, template), engagement.document.date), path)
     print(f"Created {path}")
+    result = "skipped: --no-word" if arguments.no_word else finish(path, pdf)
+    if result == DONE:
+        print("Word filled in the contents list and the page numbers.")
+        if pdf:
+            print(f"Created {pdf}")
+    else:
+        print(f"Word step {result}. Word fills in the contents list when you open the report and answer Yes."
+              f"{_no_pdf(pdf, result) if pdf else ''}")
     return 0
+
+
+def _no_pdf(pdf: Path, result: str) -> str:
+    how = {WORD_OPEN: "Close Word and run build again with --pdf and --overwrite.",
+           NO_WORD: "Open the report on a computer with Word and save it as PDF there."}[result]
+    old = f" {pdf.name} is from an earlier build." if pdf.exists() else ""
+    return f" No PDF was made. {how}{old}"
 
 
 def _refuse_existing(path: Path, overwrite: bool) -> None:

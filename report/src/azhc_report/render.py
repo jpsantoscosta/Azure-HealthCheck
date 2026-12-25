@@ -97,6 +97,10 @@ def render(engagement: Engagement, findings: Findings, evidence: Evidence, catal
     _Report(engagement, findings, evidence, catalog, brand, template).write()
     doc.core_properties.author = one_line(document.author)[:255]  # the file format allows no more
     doc.core_properties.created = datetime.combine(document.date, time())
+    # Until Word has filled in the contents list, Word does so when the report is opened.
+    doc.settings.element.insert_element_before(
+        parse_xml(f'<w:updateFields {nsdecls("w")} w:val="true"/>'), "w:footnotePr", "w:endnotePr", "w:compat", "m:mathPr",
+        "w:themeFontLang", "w:clrSchemeMapping", "w:decimalSymbol", "w:listSeparator")
     return doc
 
 

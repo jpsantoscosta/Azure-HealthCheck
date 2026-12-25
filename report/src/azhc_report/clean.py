@@ -650,10 +650,7 @@ class Cleaned:
 def clean(path: Path) -> Cleaned:
     package = Package(Path(path))
     document, body = package.document, find(package.document.root, "w:body")
-    stories = [document] + [package.part(r.target) for r in document.rels.values()
-                            if r.kind in ("header", "footer", *_NOTES) and not r.external]
-    for part in dict.fromkeys(stories):
-        settle(part.root)
+    stories = _settle_stories(package)
     if not len(body) or body[-1].tag != SECTPR:
         etree.SubElement(body, SECTPR)
     marker = _find_marker(package, body, stories)
@@ -675,6 +672,24 @@ def clean(path: Path) -> Cleaned:
     _set_defaults(section)
     _clean_kept(package, settings)
     return Cleaned(package, at, section, marker is not None)
+
+
+def clean_saved(path: Path) -> bytes:
+    """A report that Word has saved, without what Word adds about the person who runs it: properties,
+    revision IDs and its own settings. The report is complete, so no {{report}} is looked for."""
+    package = Package(Path(path))
+    _settle_stories(package)
+    _clean_kept(package, package.need("settings"))
+    return package.save()
+
+
+def _settle_stories(package: Package) -> list:
+    document = package.document
+    stories = [document] + [package.part(r.target) for r in document.rels.values()
+                            if r.kind in ("header", "footer", *_NOTES) and not r.external]
+    for part in dict.fromkeys(stories):
+        settle(part.root)
+    return stories
 
 
 def _find_marker(package: Package, body, stories: list):
