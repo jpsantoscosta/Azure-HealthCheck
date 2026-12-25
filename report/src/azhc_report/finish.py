@@ -6,8 +6,10 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections import Counter
+import zlib
+from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 from xml.sax.saxutils import escape
 
 from docx import Document
@@ -15,52 +17,66 @@ from docx.document import Document as WordDocument
 from lxml import etree
 
 from .brand import HC_APPENDIX, HC_HEADING
-from .clean import P, TBL, clean_saved, q
+from .clean import P, PPR, T, TBL, TC, TR, VAL, clean_saved, local, q
 from .draft import save
 from .model import InputError
 from .render import to_bytes
+from .word import FIELD_PLACEHOLDER
 
 SCRIPT = Path(__file__).with_name("finish.ps1")
-LIMIT = 80  # seconds for Word
+LIMIT = 80  # seconds for the contents list
+PDF_LIMIT = 180  # seconds for the PDF. Windows can take a minute to find its printers first.
 STOP_LIMIT = 30  # seconds to stop a Word that took too long
 DONE, WORD_OPEN, NO_WORD = "done", "skipped: Word is open", "skipped: Word is not installed"
-_RESULTS = {0: DONE, 3: WORD_OPEN, 4: NO_WORD}  # exit codes of the script. Any other one is a failure.
+_RESULTS = {0: DONE, 3: WORD_OPEN, 4: NO_WORD}  # exit codes of the script
+_WORD_FAILED, _WORD_LEFT = 5, 6
 
 
 class _Failed(Exception):
-    """Why Word did not finish the report."""
+    """Why Word did not finish its work."""
 
 
-def finish(docx: Path, pdf: Path | None) -> str:
-    """Word works on a copy. The report is replaced when the result has been checked, and the PDF comes
-    after it. Returns DONE, WORD_OPEN or NO_WORD. After an error the report is as it was."""
+def finish(docx: Path) -> str:
+    """Has Word fill in the contents list and page numbers. Word works on a copy, which replaces the report
+    when it has been checked. Returns DONE, WORD_OPEN or NO_WORD. After an error the report is as it was."""
+    def work(original: bytes, copy: Path) -> tuple:
+        copy.write_bytes(_without_update_mark(original))
+        result = _run_word(copy, None, LIMIT)
+        return result, _checked(copy, original) if result == DONE else b""
+    return _on_a_copy(docx, docx, work, "The report is written, but its contents list is not filled in.",
+                      " Word fills it in when you open the report and answer Yes.")
+
+
+def make_pdf(docx: Path, pdf: Path) -> str:
+    """Has Word save a PDF of the finished report. The report itself is not changed. Returns as finish does."""
+    def work(original: bytes, copy: Path) -> tuple:
+        copy.write_bytes(original)
+        made = copy.with_suffix(".pdf")
+        result = _run_word(copy, made, PDF_LIMIT)
+        author = Document(io.BytesIO(original)).core_properties.author
+        return result, _clean_pdf(made.read_bytes(), author) if result == DONE else b""
+    return _on_a_copy(docx, pdf, work, "The contents list is filled in, but no PDF was made.", "")
+
+
+def _on_a_copy(docx: Path, target: Path, work: Callable, failure: str, advice: str) -> str:
     if sys.platform != "win32":
         return NO_WORD
     folder = ""
     try:
         original = docx.read_bytes()
         with tempfile.TemporaryDirectory(prefix="azhc-", ignore_cleanup_errors=True) as folder:
-            copy, copy_pdf = Path(folder, "report.docx"), Path(folder, "report.pdf") if pdf else None
-            copy.write_bytes(_without_update_mark(original))
-            result = _run_word(copy, copy_pdf, Path(folder, "word.txt"))
-            if result != DONE:
-                return result
-            content, author = _checked(copy, original)
-            pdf_content = _clean_pdf(copy_pdf.read_bytes(), author) if pdf else b""
-        if docx.read_bytes() != original:
-            raise _Failed("The report was changed while Word was working on a copy.")
-        save(content, docx)
+            result, content = work(original, Path(folder, "report.docx"))
+        if result == DONE:
+            if docx.read_bytes() != original:
+                raise _Failed("The report was changed while Word was working on a copy.")
+            save(content, target)
+        return result
     except (_Failed, InputError, OSError) as e:
         why = f"{e.strerror}." if isinstance(e, OSError) else e
+        if not docx.exists():
+            failure, advice = f"{docx}: this report was moved or deleted while Word was working on a copy.", " Run build again."
         left = f" A copy of the report is still in {folder}. Delete it." if folder and os.path.exists(folder) else ""
-        raise InputError(f"The report is written, but Word did not finish it. {why} The contents list is filled in when "
-                         f"you open the report in Word.{' No PDF was made.' if pdf else ''}{left}") from e
-    if pdf:
-        try:
-            save(pdf_content, pdf)
-        except InputError as e:
-            raise InputError(f"The report is finished, but no PDF was made. {e}") from e
-    return DONE
+        raise InputError(f"{failure} {why}{advice}{left}") from e
 
 
 def run_script(arguments: list[str], limit: float) -> tuple[int, str]:
@@ -75,21 +91,31 @@ def run_script(arguments: list[str], limit: float) -> tuple[int, str]:
         [str(shell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(SCRIPT), *arguments],
         stdin=subprocess.DEVNULL, capture_output=True, timeout=limit, env=environment,
         creationflags=subprocess.CREATE_NO_WINDOW)
-    return done.returncode, " ".join((done.stdout or done.stderr).decode("utf-8", "replace").split())
+    if done.returncode in (*_RESULTS, _WORD_FAILED, _WORD_LEFT):
+        said = done.stdout.decode("utf-8", "replace")
+    else:  # PowerShell itself speaks, in the letters of the console, and adds where in the script it stopped
+        said = re.split(r"\s+\+ CategoryInfo|\s+At \S[^\n]*:\d+ char:\d+", (done.stderr or done.stdout).decode("oem", "replace"))[0]
+    return done.returncode, " ".join(said.split())
 
 
-def _run_word(copy: Path, pdf: Path | None, state: Path) -> str:
+def _run_word(copy: Path, pdf: Path | None, limit: int) -> str:
+    state = copy.with_name("word.txt")
     try:
-        code, said = run_script(["-Docx", str(copy), "-State", str(state), *(["-Pdf", str(pdf)] if pdf else [])], LIMIT)
+        code, said = run_script(["-Docx", str(copy), "-State", str(state), *(["-Pdf", str(pdf)] if pdf else [])], limit)
     except subprocess.TimeoutExpired as e:
-        raise _Failed(f"Word took longer than {LIMIT} seconds.{_stop_word(state)}") from e
-    except BaseException:  # such as Ctrl+C
-        _stop_word(state)
-        raise
-    if code not in _RESULTS:
-        left = " A Word process may still be running." if code == 6 else ""
-        raise _Failed(f"Word said: {said.rstrip('.') or f'exit code {code}'}.{left}")
-    return _RESULTS[code]
+        raise _Failed(f"Word took longer than {limit} seconds.{_stop_word(state)}") from e
+    except KeyboardInterrupt as e:
+        raise _Failed(f"You stopped it with Ctrl+C.{_stop_word(state)}") from e
+    if code in _RESULTS:
+        if said:
+            print(f"Note: {said}")
+        return _RESULTS[code]
+    said = said.rstrip(".")
+    if code == _WORD_LEFT:
+        raise _Failed(_left(said))
+    if code == _WORD_FAILED:
+        raise _Failed(f"Word said: {said}.")
+    raise _Failed(f"Windows did not let the script run: {said or f'exit code {code}'}. Use --no-word to build without it.")
 
 
 def _stop_word(state: Path) -> str:
@@ -97,8 +123,12 @@ def _stop_word(state: Path) -> str:
     try:
         code, said = run_script(["-Stop", "-State", str(state)], STOP_LIMIT)
     except (OSError, subprocess.TimeoutExpired):
-        code, said = 6, "it could not be stopped"
-    return f" A Word process may still be running: {said.rstrip('.')}." if code else ""
+        code, said = _WORD_LEFT, "it could not be stopped"
+    return f" {_left(said.rstrip('.'))}" if code else ""
+
+
+def _left(why: str) -> str:
+    return f"A Word process may still be running, look for it in Task Manager: {why}."
 
 
 def _without_update_mark(data: bytes) -> bytes:
@@ -113,37 +143,108 @@ def _without_update_mark(data: bytes) -> bytes:
 
 # ---------- what Word saved
 
-def _checked(path: Path, original: bytes) -> tuple[bytes, str]:
-    """What Word saved, with the properties of the report from before, and the name of its author."""
+def _checked(path: Path, original: bytes) -> bytes:
+    """What Word saved, with the properties of the report from before. Its text must be the same, and its
+    contents list must have every heading."""
     old = Document(io.BytesIO(original))
     try:
         new = Document(io.BytesIO(clean_saved(path)))
-        same = _outline(new) == _outline(old)
+        before, after = _read(old), _read(new)
     except (InputError, KeyError, ValueError, etree.XMLSyntaxError) as e:
         raise _Failed("The file that Word saved cannot be read.") from e
-    if not same:
-        raise _Failed("The file that Word saved does not have the same tables and headings.")
-    before, after = old.core_properties, new.core_properties
-    after.author, after.created = before.author, before.created
-    return to_bytes(new, before.created.date()), before.author
+    if (before.text, before.around) != (after.text, after.around):
+        raise _Failed("The file that Word saved does not have the same text and tables.")
+    if not _has_every_heading(after):
+        raise _Failed("The contents list that Word made does not have a page for every heading.")
+    new.core_properties.author, new.core_properties.created = old.core_properties.author, old.core_properties.created
+    return to_bytes(new, old.core_properties.created.date())
 
 
-def _outline(doc: WordDocument) -> tuple:
-    """The number of tables, and of headings of each kind."""
+class _Text(NamedTuple):
+    text: list  # the tables, rows, cells and paragraphs with text of the body, in their order
+    around: set  # the paragraphs of headers, footers and notes
+    headings: list[str]  # those that belong in the contents list
+    contents: list[str]  # the lines of the contents list
+
+
+def _read(doc: WordDocument) -> _Text:
+    """The text outside fields: Word works those out again."""
     names = {s.style_id: s.name for s in doc.styles}
-    used = Counter(names.get(p.style) for p in doc.element.body.iter(P))
-    return (sum(1 for _ in doc.element.body.iter(TBL)),
-            {name: n for name, n in used.items() if name in (HC_HEADING, HC_APPENDIX) or str(name).startswith("Heading ")})
+    text, contents = _walk(doc.element.body, names)
+    around = set()
+    for rel in doc.part.rels.values():
+        if not rel.is_external and rel.reltype.endswith(("/header", "/footer", "/footnotes", "/endnotes")):
+            around |= {line for _, line in _walk(etree.fromstring(rel.target_part.blob), names)[0]}
+    headings = []
+    for p in doc.element.body.iterchildren(P):
+        # Word leaves hidden text out of the contents list, and what a field shows can change.
+        if names.get(p.style) in ("Heading 1", "Heading 2", HC_APPENDIX) and not list(p.iter(*_CHANGING)):
+            headings.append("".join(_letters(t) for t in p.iter(T, _HYPHEN)))
+    return _Text(text, around, headings, contents)
 
+
+_HYPHEN = q("w:noBreakHyphen")
+_CHANGING = (q("w:fldChar"), q("w:fldSimple"), q("w:vanish"))
+
+
+def _letters(node) -> str:
+    return "-" if node.tag == _HYPHEN else node.text or ""
+
+
+def _walk(root, names: dict) -> tuple[list, list[str]]:
+    """The text outside fields as (what it is, text), and the lines of the contents list."""
+    found, contents, codes, line = [], [], [], None
+    simple = {t for field in root.iter(q("w:fldSimple")) for t in field.iter(T)}
+    for e in root.iter():
+        if e.tag in (TBL, TR, TC):
+            found.append([local(e), ""])
+        elif e.tag == P:
+            style = e.find(f"{PPR}/{q('w:pStyle')}")
+            name = names.get(style.get(VAL)) if style is not None else ""
+            line = ["", ""]  # its text, and its part of the contents list
+            heading = name in (HC_HEADING, HC_APPENDIX) or str(name).startswith("Heading ")
+            found.append([name if heading else "text", line])
+            contents.append(line)
+        elif e.tag == q("w:fldChar"):
+            kind = e.get(q("w:fldCharType"))
+            if kind == "begin":
+                codes.append("")
+            elif kind == "end" and codes:
+                codes.pop()
+        elif e.tag == q("w:instrText") and codes:
+            codes[-1] += e.text or ""
+        elif e.tag in (T, _HYPHEN) and line is not None and e not in simple:
+            if not codes:
+                line[0] += _letters(e)
+            elif any(code.split()[:1] == ["TOC"] for code in codes):
+                line[1] += _letters(e)
+    text = [(kind, line if isinstance(line, str) else line[0]) for kind, line in found]
+    return [(kind, line) for kind, line in text if line or kind in ("tbl", "tr", "tc")], [c for _, c in contents if c]
+
+
+_PAGE = r"(?:\w{1,4}[-.:])?(?:\d+|[ivxlcdm]+|[a-z]{1,2})"  # such as 12, iv or A-3
+
+
+def _has_every_heading(read: _Text) -> bool:
+    lines = ["".join(line.split()) for line in read.contents]
+    headings = {"".join(h.split()) for h in read.headings} - {""}
+    if any("Error!" in line for line in lines) and not any("Error!" in h for h in headings):
+        return False
+    return bool(lines) and "".join(FIELD_PLACEHOLDER.split()) not in lines and all(
+        any(re.fullmatch(f".*{re.escape(h)}{_PAGE}", line, re.I) for line in lines) for h in headings)
+
+
+# ---------- the PDF
 
 def _clean_pdf(data: bytes, author: str) -> bytes:
     """Word writes its own name and version and the time into a PDF, in two places. Only the author stays.
     Everything keeps its length, because a PDF finds its parts by their position."""
-    numbers = re.findall(rb"/Info (\d+) 0 R", data)
-    info = numbers and re.search(rb"(?<=[\r\n])%s 0 obj\r?\n<<(.*?)>>\r?\nendobj" % numbers[-1], data, re.S)
+    numbers = set(re.findall(rb"/Info (\d+) 0 R", data))
+    info = len(numbers) == 1 and re.search(rb"(?<=[\r\n])%s 0 obj\r?\n<<(.*?)>>\r?\nendobj" % min(numbers), data, re.S)
     packets = list(re.finditer(rb"<\?xpacket begin=.*?<\?xpacket end=\"w\"\?>", data, re.S))
-    if not data.startswith(b"%PDF-") or not data.rstrip().endswith(b"%%EOF") or not info or len(packets) != 1:
-        raise _Failed("The PDF that Word saved is not of the kind that the builder knows.")
+    if not info or len(packets) != 1:
+        raise _Failed(_UNKNOWN_PDF)
+    objects = _objects(data)
     text = b"\xfe\xff" + author.encode("utf-16-be")
     for special, code in ((b"\\", b"\\\\"), (b"(", b"\\("), (b")", b"\\)"), (b"\r", b"\\r"), (b"\n", b"\\n")):
         text = text.replace(special, code)
@@ -157,4 +258,58 @@ def _clean_pdf(data: bytes, author: str) -> bytes:
         if room < 0:
             raise _Failed("The PDF that Word saved has no room for the author's name.")
         data = data[:start] + new + b" " * room + last + data[stop:]
+    if _objects(data) != objects:
+        raise _Failed("The PDF was damaged when its properties were taken out.")
     return data
+
+
+_UNKNOWN_PDF = "The PDF that Word saved is not of the kind that the builder knows."
+
+
+def _objects(data: bytes) -> dict[int, int]:
+    """The position of every object, from the tables at the end of the PDF. Fails when one is not there."""
+    found, seen = {}, set()
+    try:
+        if not data.startswith(b"%PDF-"):
+            raise ValueError
+        tables = [int(re.search(rb"startxref\s+(\d+)\s+%%EOF\s*$", data)[1])]
+        while tables:
+            at = tables.pop()
+            if at in seen:
+                continue
+            seen.add(at)
+            if data.startswith(b"xref", at):
+                end = data.index(b"trailer", at)
+                rows, head = _table(data[at + 4:end].split()), data[end:data.index(b"startxref", end)]
+            else:
+                start = re.compile(rb"\d+ 0 obj\s*<<(.*?)>>\s*stream\r?\n", re.S).match(data, at)
+                head = start[1]
+                rows = _stream(head, data[start.end():start.end() + int(re.search(rb"/Length (\d+)", head)[1])])
+            for number, place in rows:
+                found.setdefault(number, place)
+            tables += [int(n) for n in re.findall(rb"/(?:Prev|XRefStm) (\d+)", head)]
+        if not found or any(not re.compile(rb"%d 0 obj\b" % n).match(data, place) for n, place in found.items()):
+            raise ValueError
+    except (ValueError, TypeError, IndexError, zlib.error) as e:
+        raise _Failed(_UNKNOWN_PDF) from e
+    return found
+
+
+def _table(words: list[bytes]) -> list[tuple[int, int]]:
+    """A plain table: a first number and a count, then a position, a generation and n (used) or f (free) for each."""
+    rows = []
+    while words:
+        first, count = int(words[0]), int(words[1])
+        entries, words = words[2:2 + 3 * count], words[2 + 3 * count:]
+        rows += [(first + n, int(entries[3 * n])) for n in range(count) if entries[3 * n + 2] == b"n"]
+    return rows
+
+
+def _stream(head: bytes, packed: bytes) -> list[tuple[int, int]]:
+    """The packed form of the table. Each row is a kind, a position and one more number, 1 is a used object."""
+    if b"/Index" in head:
+        raise ValueError
+    kind, place, more = map(int, re.search(rb"/W\s*\[\s*(\d+) (\d+) (\d+)", head).groups())
+    data, size = zlib.decompress(packed), kind + place + more
+    return [(n, int.from_bytes(data[at + kind:at + kind + place], "big")) for n, at in enumerate(range(0, len(data), size))
+            if int.from_bytes(data[at:at + kind], "big") == 1]

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .brand import Template, open_template
 from .draft import DraftResult, draft, save
-from .finish import DONE, NO_WORD, WORD_OPEN, finish
+from .finish import DONE, WORD_OPEN, finish, make_pdf
 from .model import (REPO, Brand, InputError, check_versions, load_brand, load_catalog, load_engagement,
                     load_evidence, load_findings)
 from .render import file_name, render, to_bytes
@@ -107,22 +107,47 @@ def _build(arguments) -> int:
     _show_kept(template, brand, engagement.document.status)
     save(to_bytes(render(*inputs, template), engagement.document.date), path)
     print(f"Created {path}")
-    result = "skipped: --no-word" if arguments.no_word else finish(path, pdf)
-    if result == DONE:
-        print("Word filled in the contents list and the page numbers.")
-        if pdf:
-            print(f"Created {pdf}")
-    else:
-        print(f"Word step {result}. Word fills in the contents list when you open the report and answer Yes."
-              f"{_no_pdf(pdf, result) if pdf else ''}")
+    made = False
+    try:
+        made = _word_step(path, pdf, arguments.no_word)
+    finally:
+        old = path.with_suffix(".pdf")
+        if not made and old.exists():
+            print(f"{old.name} is from an earlier build and does not match this report.")
     return 0
 
 
-def _no_pdf(pdf: Path, result: str) -> str:
-    how = {WORD_OPEN: "Close Word and run build again with --pdf and --overwrite.",
-           NO_WORD: "Open the report on a computer with Word and save it as PDF there."}[result]
-    old = f" {pdf.name} is from an earlier build." if pdf.exists() else ""
-    return f" No PDF was made. {how}{old}"
+def _word_step(path: Path, pdf: Path | None, no_word: bool) -> bool:
+    """The contents list first and then the PDF, so that a problem with the PDF costs only the PDF. True when
+    the PDF is there."""
+    try:
+        result = "skipped: --no-word" if no_word else finish(path)
+    except InputError as e:
+        if pdf:
+            raise InputError(f"{e} No PDF was made.") from e
+        raise
+    if result != DONE:
+        print(f"Word step {result}. Word fills in the contents list when you open the report and answer Yes."
+              f"{_no_pdf(result) if pdf else _HIDDEN_WORD if result == WORD_OPEN else ''}")
+        return False
+    print("Word filled in the contents list and the page numbers.")
+    if not pdf:
+        return False
+    result = make_pdf(path, pdf)
+    if result != DONE:
+        print(f"PDF {result}.{_no_pdf(result)}")
+        return False
+    print(f"Created {pdf}")
+    return True
+
+
+_HIDDEN_WORD = " If you see no Word window, look for a hidden Word in Task Manager."
+
+
+def _no_pdf(result: str) -> str:
+    if result == WORD_OPEN:
+        return f" No PDF was made. Close Word and run build again with --pdf and --overwrite.{_HIDDEN_WORD}"
+    return " No PDF was made. Open the report on a computer with Word and save it as PDF there."
 
 
 def _refuse_existing(path: Path, overwrite: bool) -> None:
