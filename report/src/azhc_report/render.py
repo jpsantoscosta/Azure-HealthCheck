@@ -44,7 +44,9 @@ RESOURCES = (("Subscriptions", "GOV-001"), ("Resource groups", "GOV-002"), ("Vir
              ("Storage accounts", "STG-001"), ("App Service apps", "SEC-004"), ("Key vaults", "SEC-001"),
              ("SQL servers and Managed Instances", "SEC-005"))
 # The list also holds what a management group assigns, which the title in the catalog leaves out.
-LIST_TITLES = {"GOV-004": "Policy assignments that apply in each subscription"}
+# By check: for one subscription, and for several.
+LIST_TITLES = {"GOV-004": ("Policy assignments that apply to the subscription",
+                           "Policy assignments that apply in each subscription")}
 # Names from the evidence that go bold in running text. Others, such as a subnet called default, are also words.
 NAME_FIELDS = ("ResourceGroup", "StorageAccountName", "VaultName", "AppServiceName", "VMName", "DiskName",
                "PublicIpName", "NicName", "NsgName", "VNetName")
@@ -448,7 +450,7 @@ class _Report:
         if self.items:
             self._table("All findings", ["ID", "Severity", "Finding", "Affected", "Area"],
                         [[i.id, i.severity, i.title, i.affected, i.section] for i in self.worst_first],
-                        [1.9, 1.9, 5.8, 3.4, 3.6], "All findings, most severe first", severity_col=1)
+                        [1.9, 1.9, 5.8, 3.4, 3.6], "All findings, most severe first", severity_col=1, splits=True)
             self.where_they_meet(label["Red"])
         else:
             self.w.text("This report has no findings.")
@@ -535,7 +537,7 @@ class _Report:
             check = self.evidence.checks.get(id)
             if check and check.rows:
                 self._evidence(id, check.rows, columns(id, self.multi),
-                               LIST_TITLES.get(id, self.catalog.entries[id].title),
+                               LIST_TITLES[id][self.multi] if id in LIST_TITLES else self.catalog.entries[id].title,
                                note=self._note(id, check))
         if section == "Business Continuity":
             self.recovery()
@@ -639,7 +641,7 @@ class _Report:
                 result += ", read in part"
             rows.append([id, self.catalog.entries[id].title, result, count])
             reasons += [[id, Unlinked(what or "The whole check"), Unlinked(shortened(why, None))] for what, why in gaps]
-        self._table("Check coverage", ["ID", "Check", "Result", "Affected"], rows, [1.9, 7.6, 3, 4.1])
+        self._table("Check coverage", ["ID", "Check", "Result", "Affected"], rows, [1.9, 7.2, 2.9, 4.6], splits=True)
         if reasons:
             self._table("What could not be read", ["ID", "Not read", "Reason"], reasons, [1.9, 5.7, 9],
                         "What could not be read, and why")

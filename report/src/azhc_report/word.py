@@ -260,9 +260,10 @@ class Writer:
     # ---------- tables
 
     def table(self, headers, rows, weights, severity_col: int | None = None, center=(), total: bool = False, *,
-              title: str) -> None:
+              title: str, splits: bool = False) -> None:
         """A table as wide as the text. A cell is a value, or a list of values for several lines. In
-        column `severity_col` a cell is Red, Amber, Green or empty. `title` is read by screen readers."""
+        column `severity_col` a cell is Red, Amber, Green or empty. `title` is read by screen readers.
+        With `splits`, also a short table may go on over the next page, with two rows or more on each."""
         headers, rows = list(headers), [list(row) for row in rows]
         if not rows:
             raise ValueError(f"the table {title} has no rows")
@@ -285,9 +286,10 @@ class Writer:
         # fit on one, and a row that must stay whole can leave most of the page before it empty.
         fits = [max(1, int((width - 2 * CELL_MARGIN) / self._character_width())) for width in widths]  # in one line
         most = self.text_height / (self._size() * 20 * LINE_HEIGHT) / 2
-        splits = [any(sum(max(1, math.ceil(len(_clean(line)) / fits[i])) for line in lines(i, value)) > most
-                      for i, value in enumerate(values) if i != severity_col) for values in rows]
-        together = short and not any(splits)  # Word would move such a table as one, tall row and all
+        tall = [any(sum(max(1, math.ceil(len(_clean(line)) / fits[i])) for line in lines(i, value)) > most
+                     for i, value in enumerate(values) if i != severity_col) for values in rows]
+        # Word would move a table that is kept together as one, tall row and all.
+        kept = set() if any(tall) else {0, len(rows) - 2} if splits else set(range(len(rows))) if short else set()
 
         def cell(column: int, content: str, fill: str = "", borders: str = "", middle: bool = False) -> str:
             properties = f'<w:tcW w:w="{widths[column]}" w:type="dxa"/>'
@@ -309,13 +311,13 @@ class Writer:
             return f"<w:top {top}/><w:bottom {line}/>"
 
         head = [cell(i, _paragraph(styles[HC_TABLE_HEADER], _runs(value, colour=self.look.accent_text),
-                                   keep=short or any(splits), centre=i in center or i == severity_col),
+                                   keep=short or splits or any(tall), centre=i in center or i == severity_col),
                      fill=self.look.accent, borders=edges(self.look.accent, header=True), middle=True)
                 for i, value in enumerate(headers)]
         out = [row(head, header=True)]
         for index, values in enumerate(rows):
             last = index == len(rows) - 1
-            keep = together and not last
+            keep = index in kept and not last
             strong = total and last
             top = f'<w:top w:val="single" w:sz="12" w:space="0" w:color="{TOTAL_LINE}"/>' if strong else ""
             cells = []
@@ -324,12 +326,12 @@ class Writer:
                     label, fill, colour = severity[value]
                     content = _paragraph(styles[HC_SEVERITY], _runs(label, colour=colour), keep=keep)
                     cells.append(cell(i, content, fill=fill, borders=edges(fill),
-                                      middle=not splits[index]))
+                                      middle=not tall[index]))
                     continue
                 content = "".join(_paragraph(styles[HC_TABLE_TEXT], _runs(line, links=True, strong=strong), keep=keep,
                                              centre=i in center) for line in lines(i, value) or [""])
                 cells.append(cell(i, content, borders=top))
-            out.append(row(cells, split=splits[index]))
+            out.append(row(cells, split=tall[index]))
 
         def line(side: str, shown: bool) -> str:
             if not shown:

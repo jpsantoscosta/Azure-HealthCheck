@@ -55,6 +55,12 @@ _COPIES = {
 }
 REPLICATION = {f"Standard_{k}": v for k, v in _COPIES.items()}
 REPLICATION |= {f"Premium_{k}": _COPIES[k] for k in ("LRS", "ZRS")}
+# Microsoft's names of the disk types.
+DISK_TYPES = {
+    "Standard_LRS": "Standard HDD", "StandardSSD_LRS": "Standard SSD", "StandardSSD_ZRS": "Standard SSD",
+    "Premium_LRS": "Premium SSD", "Premium_ZRS": "Premium SSD", "PremiumV2_LRS": "Premium SSD v2",
+    "UltraSSD_LRS": "Ultra Disk",
+}
 # Which soft delete setting the module reads, by storage account kind (lower case).
 SOFT_DELETE_SETTING = {
     "storage": "files", "storagev2": "files", "filestorage": "files",
@@ -307,6 +313,13 @@ def _soft_delete(value: str, evidence: Evidence, row: Row | None) -> str:
     return f"{state} ({setting})" if setting else state
 
 
+def _named(field: str, code: str) -> str:
+    """'Standard HDD (Standard_LRS)': a code with what it means, when the report has a name for it."""
+    names = {"Source": {"*": "Any"}, "OsDiskType": DISK_TYPES, "DataDiskTypes": DISK_TYPES}
+    name = names.get(field, {}).get(code)
+    return f"{name} ({code})" if name else code
+
+
 def display(check_id: str, field: str, value, evidence: Evidence, row: Row | None = None) -> str:
     """One evidence value as the report shows it. `row` is the row the value comes from."""
     if value is None:
@@ -331,8 +344,9 @@ def display(check_id: str, field: str, value, evidence: Evidence, row: Row | Non
         return RESOURCE_TYPES.get(text.lower(), text)
     if field == "PublicNetworkAccess" and text.lower() == "true":
         return "Enabled"  # the public data endpoint of a SQL Managed Instance, which the collector writes as True
-    if field in ("Source", "DestinationPorts"):
-        return ", ".join(part.strip() for part in text.split(","))  # with a space, so that a line breaks between two values
+    if field in ("Source", "DestinationPorts", "OsDiskType", "DataDiskTypes"):
+        # With a space, so that a line breaks between two values.
+        return ", ".join(_named(field, part.strip()) for part in text.split(","))
     if field == "SoftDeleteEnabled":
         return _soft_delete(text, evidence, row)
     if field == "MissingTags" and text == "(no tags)":
