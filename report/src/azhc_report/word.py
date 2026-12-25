@@ -29,6 +29,7 @@ NARROW, WIDE, CAPITAL = 0.4, 0.95, 0.75  # the same for some characters, see _wo
 # Word can leave a thin white line between two header cells. It does when their edge, measured from the left
 # edge of the page, is 12 twentieths of a point more than a multiple of 24, and not on a multiple (measured in Word).
 GRID = 24
+SHORT = 12  # characters: a value such as "On (files)" stays on one line where there is room
 LINE_HEIGHT = 1.5  # of a table's text, in font sizes, with a part of the space between paragraphs
 AFTER_TABLE = 160  # space before the text that follows a table, in twentieths of a point
 FIELD_PLACEHOLDER = "Update this field to fill it in."
@@ -350,8 +351,8 @@ class Writer:
 
     def _minimum(self, headers: list, rows: list, severity_col: int | None) -> tuple[list[int], list[int]]:
         """Two widths for each column. What it needs, so that no word of its header, check ID or severity
-        label breaks, and what it wants, so that no other word breaks either. Estimated, as the font is
-        the company's."""
+        label breaks, and what it wants, so that no other word or short value breaks either. Estimated, as
+        the font is the company's."""
         needed, wanted = [], []
 
         def width(words: set) -> int:
@@ -367,7 +368,7 @@ class Writer:
                     for value in row[i] if isinstance(row[i], (list, tuple)) else [row[i]]:
                         text = _clean(value)
                         words.update(_ID.findall(text))
-                        others.update(_BREAK.split(text))
+                        others.update([text] if len(text) <= SHORT else _BREAK.split(text))
             needed.append(width(words))
             wanted.append(width(words | others))
         return needed, wanted
