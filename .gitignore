@@ -5,6 +5,8 @@ testResults.xml
 
 # Report builder: client files and built reports never go in the repo.
 *.docx
+*.dotx
+*.pdf
 !report/src/azhc_report/data/default-template.docx
 findings.yaml
 engagement.yaml
