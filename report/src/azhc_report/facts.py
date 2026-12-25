@@ -315,7 +315,8 @@ def _soft_delete(value: str, evidence: Evidence, row: Row | None) -> str:
 
 def _named(field: str, code: str) -> str:
     """'Standard HDD (Standard_LRS)': a code with what it means, when the report has a name for it."""
-    names = {"Source": {"*": "Any"}, "OsDiskType": DISK_TYPES, "DataDiskTypes": DISK_TYPES}
+    names = {"Source": {"*": "Any"}, "OsDiskType": DISK_TYPES, "DataDiskTypes": DISK_TYPES,
+             "SkuName": DISK_TYPES}
     name = names.get(field, {}).get(code)
     return f"{name} ({code})" if name else code
 
@@ -344,7 +345,7 @@ def display(check_id: str, field: str, value, evidence: Evidence, row: Row | Non
         return RESOURCE_TYPES.get(text.lower(), text)
     if field == "PublicNetworkAccess" and text.lower() == "true":
         return "Enabled"  # the public data endpoint of a SQL Managed Instance, which the collector writes as True
-    if field in ("Source", "DestinationPorts", "OsDiskType", "DataDiskTypes"):
+    if field in ("Source", "DestinationPorts", "OsDiskType", "DataDiskTypes", "SkuName"):
         # With a space, so that a line breaks between two values.
         return ", ".join(_named(field, part.strip()) for part in text.split(","))
     if field == "SoftDeleteEnabled":
