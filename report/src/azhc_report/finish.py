@@ -124,6 +124,8 @@ def _stop_word(state: Path) -> str:
         code, said = run_script(["-Stop", "-State", str(state)], STOP_LIMIT)
     except (OSError, subprocess.TimeoutExpired):
         code, said = _WORD_LEFT, "it could not be stopped"
+    except KeyboardInterrupt:
+        code, said = _WORD_LEFT, "you pressed Ctrl+C while it was being stopped"
     return f" {_left(said.rstrip('.'))}" if code else ""
 
 
@@ -154,7 +156,7 @@ def _checked(path: Path, original: bytes) -> bytes:
         raise _Failed("The file that Word saved cannot be read.") from e
     if (before.text, before.around) != (after.text, after.around):
         raise _Failed("The file that Word saved does not have the same text and tables.")
-    if not _has_every_heading(after):
+    if not _has_every_heading(before.headings, _our_contents(before.lists, after.lists)):
         raise _Failed("The contents list that Word made does not have a page for every heading.")
     new.core_properties.author, new.core_properties.created = old.core_properties.author, old.core_properties.created
     return to_bytes(new, old.core_properties.created.date())
@@ -164,13 +166,13 @@ class _Text(NamedTuple):
     text: list  # the tables, rows, cells and paragraphs with text of the body, in their order
     around: set  # the paragraphs of headers, footers and notes
     headings: list[str]  # those that belong in the contents list
-    contents: list[str]  # the lines of the contents list
+    lists: list["_Field"]  # the contents lists: ours and those of the company's template
 
 
 def _read(doc: WordDocument) -> _Text:
-    """The text outside fields: Word works those out again."""
+    """The text outside fields: Word works those out again. The text of a link is part of the text."""
     names = {s.style_id: s.name for s in doc.styles}
-    text, contents = _walk(doc.element.body, names)
+    text, lists = _walk(doc.element.body, names)
     around = set()
     for rel in doc.part.rels.values():
         if not rel.is_external and rel.reltype.endswith(("/header", "/footer", "/footnotes", "/endnotes")):
@@ -180,7 +182,7 @@ def _read(doc: WordDocument) -> _Text:
         # Word leaves hidden text out of the contents list, and what a field shows can change.
         if names.get(p.style) in ("Heading 1", "Heading 2", HC_APPENDIX) and not list(p.iter(*_CHANGING)):
             headings.append("".join(_letters(t) for t in p.iter(T, _HYPHEN)))
-    return _Text(text, around, headings, contents)
+    return _Text(text, around, headings, lists)
 
 
 _HYPHEN = q("w:noBreakHyphen")
@@ -188,46 +190,81 @@ _CHANGING = (q("w:fldChar"), q("w:fldSimple"), q("w:vanish"))
 
 
 def _letters(node) -> str:
-    return "-" if node.tag == _HYPHEN else node.text or ""
+    """The text of a node, the same for every way in which Word can write it."""
+    if node.tag == _HYPHEN:
+        return "-"
+    text = (node.text or "").replace("\u2011", "-")
+    return text if node.get(_SPACE) == "preserve" else text.strip(" \t\r\n")  # Word drops these spaces too
 
 
-def _walk(root, names: dict) -> tuple[list, list[str]]:
-    """The text outside fields as (what it is, text), and the lines of the contents list."""
-    found, contents, codes, line = [], [], [], None
-    simple = {t for field in root.iter(q("w:fldSimple")) for t in field.iter(T)}
+_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
+
+
+class _Field:
+    def __init__(self, code: str = ""):
+        self.code = code
+        self.lines = {}  # the text of a contents list, by paragraph
+
+    def is_a(self, kind: str) -> bool:
+        return self.code.upper().split()[:1] == [kind]
+
+
+def _walk(root, names: dict) -> tuple[list, list[_Field]]:
+    """The text outside fields as (what it is, text), and the contents lists."""
+    found, lists, fields, line = [], [], [], None
+    simple = {e for field in root.iter(q("w:fldSimple")) if not _Field(field.get(q("w:instr"), "")).is_a("HYPERLINK")
+              for e in field.iter(T, _HYPHEN)}
     for e in root.iter():
         if e.tag in (TBL, TR, TC):
             found.append([local(e), ""])
         elif e.tag == P:
             style = e.find(f"{PPR}/{q('w:pStyle')}")
             name = names.get(style.get(VAL)) if style is not None else ""
-            line = ["", ""]  # its text, and its part of the contents list
+            line = [""]
             heading = name in (HC_HEADING, HC_APPENDIX) or str(name).startswith("Heading ")
             found.append([name if heading else "text", line])
-            contents.append(line)
         elif e.tag == q("w:fldChar"):
             kind = e.get(q("w:fldCharType"))
             if kind == "begin":
-                codes.append("")
-            elif kind == "end" and codes:
-                codes.pop()
-        elif e.tag == q("w:instrText") and codes:
-            codes[-1] += e.text or ""
-        elif e.tag in (T, _HYPHEN) and line is not None and e not in simple:
-            if not codes:
+                fields.append(_Field())
+            elif kind == "end" and fields:
+                ended = fields.pop()
+                if ended.is_a("TOC"):
+                    lists.append(ended)
+        elif e.tag == q("w:fldSimple"):  # Word can make this a field of the other kind
+            simple_field = _Field(e.get(q("w:instr"), ""))
+            if simple_field.is_a("TOC"):
+                lists.append(simple_field)
+        elif e.tag == q("w:instrText") and fields:
+            fields[-1].code += e.text or ""
+        elif e.tag in (T, _HYPHEN) and line is not None:
+            contents = next((f for f in fields if f.is_a("TOC")), None)
+            if contents:
+                contents.lines[id(line)] = contents.lines.get(id(line), "") + _letters(e)
+            elif e not in simple and all(f.is_a("HYPERLINK") for f in fields):
                 line[0] += _letters(e)
-            elif any(code.split()[:1] == ["TOC"] for code in codes):
-                line[1] += _letters(e)
-    text = [(kind, line if isinstance(line, str) else line[0]) for kind, line in found]
-    return [(kind, line) for kind, line in text if line or kind in ("tbl", "tr", "tc")], [c for _, c in contents if c]
+    text = [(kind, " ".join("".join(line).split())) for kind, line in found]
+    return [(kind, line) for kind, line in text if line or kind in ("tbl", "tr", "tc")], lists
 
 
-_PAGE = r"(?:\w{1,4}[-.:])?(?:\d+|[ivxlcdm]+|[a-z]{1,2})"  # such as 12, iv or A-3
+def _our_contents(before: list[_Field], after: list[_Field]) -> list[str]:
+    """The lines that Word made for our own contents list. A company's template can have lists of its own, also
+    with the same code, so ours is the one in the same place among those with its code."""
+    ours = next((f for f in before if FIELD_PLACEHOLDER in "".join(f.lines.values())), None)
+    if not ours:
+        return []
+    place = [f for f in before if f.code.split() == ours.code.split()].index(ours)
+    same = [f for f in after if f.code.split() == ours.code.split()]
+    return list(same[place].lines.values()) if place < len(same) else []
 
 
-def _has_every_heading(read: _Text) -> bool:
-    lines = ["".join(line.split()) for line in read.contents]
-    headings = {"".join(h.split()) for h in read.headings} - {""}
+# The forms that Word has for page numbers, such as 12, iv, b or - 3 -, also with the number of a chapter: A-3
+_PAGE = r"(?:-\d+-|(?:\w{1,4}[-.:\u2013\u2014])?(?:\d+|[ivxlcdm]+|[a-z]{1,2}))"
+
+
+def _has_every_heading(headings: list[str], contents: list[str]) -> bool:
+    lines = ["".join(line.split()) for line in contents]
+    headings = {"".join(h.split()) for h in headings} - {""}
     if any("Error!" in line for line in lines) and not any("Error!" in h for h in headings):
         return False
     return bool(lines) and "".join(FIELD_PLACEHOLDER.split()) not in lines and all(

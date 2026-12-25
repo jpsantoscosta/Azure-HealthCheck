@@ -8,6 +8,7 @@ contents list and once for the PDF. Windows PowerShell 5.1 and PowerShell 7.
 
 Exit codes: 0 done, 3 Word is open, 4 Word is not installed, 5 failed, 6 a Word process may be left.
 For 5 and 6 the output is the reason, in one line. For 0 it is empty or something to tell the user.
+When Word stays because someone uses it, the output says so, whatever the code.
 
 A Word process is stopped only when everything says that it is ours: its ID and start time, stored when it
 started, the way Windows starts a Word for a script, and no document of a person in it.
@@ -79,7 +80,7 @@ function Test-PersonDocument([int]$Id) {
 function Stop-OurWord {
     if (-not (Test-Path -LiteralPath $State)) { return }  # Word was never started
     if ([IO.File]::ReadAllText($State) -notmatch '^(\d+) (\d+) end$') {
-        throw 'this step started Word, but it is not certain which process that is, so none was stopped'
+        throw 'no Word process is known for certain to be the one of this step, so none was stopped'
     }
     $id, $ticks = [int]$Matches[1], [long]$Matches[2]
     $process = Get-Process -Id $id -ErrorAction SilentlyContinue
@@ -151,10 +152,9 @@ try {
 } catch {
     $problems += Show-Failure $_
 } finally {
-    $quit = $used = $false
-    $copy = ''
+    $quit = $used = $copy = $false
     if ($document) {
-        try { $document.Saved = $true; $document.Close(0) } catch { $copy = ' and the copy of the report' }
+        try { $document.Saved = $true; $document.Close(0) } catch { $copy = $true }
     }
     if ($word) {
         try {
@@ -181,11 +181,14 @@ try {
         [GC]::WaitForPendingFinalizers()
     }
     if ($used) {
-        if (-not $visible) {  # a Word object in a file of another program. This Word does not end by itself
-            $note = "Another program uses the hidden Word of this step (process $($ours.Id)), so it was left running. " +
+        $which = if ($ours) { "Word of this step (process $($ours.Id))" } else { 'Word of this step' }
+        $note = if ($visible) {
+            "A document was opened in the $which, so it was left running. It ends when you close its window."
+        } else {  # a Word object in a file of another program. This Word does not end by itself
+            "Another program uses the hidden $which, so it was left running. " +
                 'Close that program, and if this Word is still in Task Manager, end it there.'
         }
-        if ($copy) { $left += "the Word process $($ours.Id) is still open, with a document of yours$copy" }
+        if ($copy) { $left += 'the copy of the report is still open in Word' }
     } else {
         try {
             if ($ours) { [void]$ours.WaitForExit(10000) }
@@ -196,8 +199,8 @@ try {
         } catch { $left += Show-Failure $_ }
     }
 }
-if ($problems -or $left) { @($problems) + @($left) -join '; ' }
+$why = @($problems) + @($left) -join '; '
+if ($why -and $note) { "$($why.TrimEnd('.')). $note" } else { "$why$note" }
 if ($left) { exit 6 }
 if ($problems) { exit 5 }
-if ($note) { $note }
 exit 0
