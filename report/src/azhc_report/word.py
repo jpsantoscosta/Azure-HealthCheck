@@ -233,8 +233,14 @@ class Writer:
             return f'<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>'
 
         instruction = f'<w:r><w:instrText xml:space="preserve"> {escape(_clean(code))} </w:instrText></w:r>'
-        content = char("begin") + instruction + char("separate") + _runs(FIELD_PLACEHOLDER) + char("end")
+        content = char("begin") + instruction + char("separate") + _runs(FIELD_PLACEHOLDER)
         self._add(_paragraph(self._style("Normal"), content))
+        # Word keeps this paragraph after a contents list. In the text it would go to a page of its own after a list
+        # that fills its page. A frame in the corner of the page takes no room, also in a Word that shows its marks.
+        self._add(f'<w:p><w:pPr><w:pStyle w:val="{_attribute(self._style("Normal"))}"/>'
+                  '<w:framePr w:w="20" w:h="20" w:hRule="exact" w:wrap="around" w:vAnchor="page" w:hAnchor="page" '
+                  'w:x="1" w:y="1"/><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr>'
+                  f'{char("end")}</w:p>')
 
     def source_links(self, pairs, label: str = "") -> None:
         """One note with the titles of (title, address) pairs as links. Each address once: the case
