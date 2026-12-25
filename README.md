@@ -103,6 +103,12 @@ Use `-OutputPath` to write somewhere else.
 
 ---
 
+## Word report
+
+The report builder turns the evidence JSON into a Word report for a client, in our look or in your company's. You write the wording and the builder adds the tables, the counts and the action plan. It runs from a clone of this repository, needs Python and uv, and is not published yet. See [Report builder](docs/report-builder.md).
+
+---
+
 ## Criteria file
 
 A criteria file records the standards you agreed with a client, so a run applies them without a long command line. It is JSON and follows `criteria.schema.json` in the [schemas folder of the repository](https://github.com/jpsantoscosta/Azure-HealthCheck/tree/main/schemas). Every property is optional.
@@ -161,11 +167,11 @@ The command name, the original four parameters and the HTML report are unchanged
 
 ## Roadmap
 
-Phase 1 is what this repository ships today: the collector, the evidence JSON and the criteria file. The items below are planned and do not exist yet.
+Phase 1 is what is published today: the collector, the evidence JSON and the criteria file. The report builder from phase 2 runs from a clone of this repository. The other items below are planned and do not exist yet.
 
 ### Phase 2
 
-Phase 2 adds checks that fill the gaps against the report sections, and a report builder that turns the evidence JSON into the finished health check report.
+Phase 2 publishes the [report builder](docs/report-builder.md) and adds checks that fill the gaps against the report sections.
 
 - Subscription and governance: management group hierarchy, subscription quota usage, compliance state of assigned initiatives.
 - Compute: Azure Advisor cost and rightsizing recommendations, auto-shutdown on non-production VMs, VM SKU modernisation from Advisor, VMs deallocated for more than 30 days, idle VMs under 5% CPU, disk snapshots older than 90 days.
@@ -174,7 +180,7 @@ Phase 2 adds checks that fill the gaps against the report sections, and a report
 - Business continuity: Recovery Services vault settings (soft delete, immutability, cross-region restore), VM zone and availability set placement.
 - IAM, security and monitoring: Defender secure score and high-severity recommendations, Service Health advisories, Log Analytics workspace retention, diagnostic settings on Key Vaults, Storage accounts and NSGs, App Services without a managed identity.
 - Entra ID, as an optional pack behind `-IncludeEntra`: directory sync status and last sync age, the number of Global Administrators, guest users holding privileged roles.
-- PDF export, as a report builder option where LibreOffice is installed.
+- PDF export without Word, as a report builder option where LibreOffice is installed.
 
 ### Phase 3
 
