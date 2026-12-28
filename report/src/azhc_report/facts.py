@@ -93,6 +93,11 @@ class RecoveryRow:
     lock: str  # "Yes", "No" or "Not checked"
 
 
+def lowered(severity: str, default: str | None) -> bool:
+    """Whether the consultant gave a check a lower severity than its own."""
+    return default is not None and SEVERITY_ORDER.index(severity) > SEVERITY_ORDER.index(default)
+
+
 def shortened(text: str, limit: int | None = 500) -> str:
     """Text from outside as one printable line, without the dashes that the report may not use. None: any length."""
     text = " ".join(text.replace("\u2013", "-").replace("\u2014", "-").split())

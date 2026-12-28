@@ -140,6 +140,7 @@ class Finding:
     recommendation: list[str]
     exceptions: list[AcceptedRisk]
     fingerprint: str = ""  # basis: which resources the wording was written for
+    severity_reason: str = ""  # why the severity is lower than the default of the check
 
 
 @dataclass(frozen=True)
@@ -553,7 +554,7 @@ def _finding(f: dict) -> Finding:
         f.get("recheck", False), f.get("observation", []), f.get("recommendation", []),
         [AcceptedRisk(x["resource"], x["reason"], x["acceptedBy"], date.fromisoformat(x["reviewDate"]))
          for x in f.get("exceptions", [])],
-        f["basis"].get("fingerprint", ""))
+        f["basis"].get("fingerprint", ""), f.get("severityReason", ""))
 
 
 def _consultant_finding(key: str, f: dict, path: Path, fix: str) -> ConsultantFinding:

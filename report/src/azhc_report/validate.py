@@ -5,7 +5,7 @@ import re
 from dataclasses import asdict, dataclass
 
 from .clean import is_web_address
-from .facts import REGIONS, SEVERITY_ORDER, acceptance, consultant_check, fingerprint, shortened, unassessed, unread
+from .facts import REGIONS, acceptance, consultant_check, fingerprint, lowered, shortened, unassessed, unread
 from .model import (Brand, Catalog, Check, Engagement, Evidence, Findings, InputError, check_versions, moment)
 
 # The words that docs/writing-style.md says to avoid. A test compares this with the document.
@@ -284,8 +284,14 @@ class _Validation:
                 continue
             self.common(id, finding)
             default = self.catalog.entries[id].severity
-            if default and SEVERITY_ORDER.index(finding.severity) > SEVERITY_ORDER.index(default):
-                self.warnings.add(_FINDING, id, f"{id} is {finding.severity}, and the default is {default}.")
+            if lowered(finding.severity, default):
+                if not finding.severity_reason.strip():
+                    self.errors.add(_FINDING, id, f"{id} is {finding.severity}, and the default is {default}. Say why "
+                                    "in severityReason. The report shows the reason to the client.")
+                self.texts.append(_Text(_FINDING, id, f"{id} severityReason", finding.severity_reason))
+            elif finding.severity_reason.strip():
+                self.warnings.add(_FINDING, id, f"{id} has a severityReason, and its severity is not lower than the "
+                                  "default. The reason is not in the report.")
             for risk in finding.exceptions:
                 self.texts += [_Text(_FINDING, id, f"{id} exceptions", risk.reason),
                                _Text(_FINDING, id, f"{id} exceptions", risk.accepted_by, False)]

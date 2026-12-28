@@ -18,7 +18,8 @@ from .brand import (HC_CAPTION, HC_COVER_DETAIL, HC_COVER_SUBTITLE, HC_COVER_TIT
 from .clean import P, one_line
 from .facts import (CPU_CHECK, LOCK_CHECK, NOT_ASSESSED, NOT_CHECKED, NOTHING_TO_ASSESS, SEVERITY_ORDER, Column,
                     accepted_rows, affected, columns, consultant_check, cut_subscriptions, display, format_date,
-                    hot_groups, production_only, recovery_table, shortened, subscription_name, unassessed, unread)
+                    hot_groups, lowered, production_only, recovery_table, shortened, subscription_name, unassessed,
+                    unread)
 from .model import (PRESENTATION, AcceptedRisk, Brand, Catalog, Check, ConsultantFinding, Engagement, Evidence, Finding,
                     Findings, Row)
 from .word import Unlinked, Writer
@@ -578,6 +579,13 @@ class _Report:
                     severity_col=1)
         for paragraph in self.w.added[-1].iter(P):  # the table stays with the text below it
             paragraph.get_or_add_pPr().keepNext_val = True
+        default = self.catalog.entries[item.id].severity if item.id in self.catalog.entries else None
+        if lowered(item.severity, default):
+            label = {name: style[0] for name, style in self.look.severity.items()}
+            self._text(f"The default severity of this check is {label[default]}. The consultant set it to "
+                       f"{label[item.severity]} for this report. Reason: {_sentence(item.wording.severity_reason)}",
+                       style=HC_NOTE)
+            Paragraph(self.w.added[-1], None).paragraph_format.keep_with_next = True
         for label, texts in (("What we found", item.wording.observation), ("Why it matters", item.why),
                              ("Recommendation", item.wording.recommendation)):
             self.w.text(label, HC_LABEL)

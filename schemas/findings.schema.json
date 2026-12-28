@@ -146,6 +146,9 @@
                 "Green"
               ]
             },
+            "severityReason": {
+              "type": "string"
+            },
             "basis": {
               "type": "object",
               "additionalProperties": false,

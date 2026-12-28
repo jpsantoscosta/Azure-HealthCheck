@@ -126,7 +126,7 @@ Write these parts:
 
 These fields take a list, where each line that starts with `-` is one paragraph: `opening`, `environmentSummary`, each entry of `sections`, `observation` and `recommendation`.
 
-These fields take one text: `text` in `priorities`, `action`, `question`, `how`, `reason`, and `title`, `why` and `affected` in your own findings.
+These fields take one text: `text` in `priorities`, `action`, `question`, `how`, `reason`, `severityReason`, and `title`, `why` and `affected` in your own findings.
 
 Put IDs such as STG-003 in your text as they are. They become links in the report. `validate` gives a warning when your text names a check that has no finding in the report, and says why there is none. Leave `basis`, `asked`, `draftKey` and everything under `evidence` at the top as `draft` wrote them.
 
@@ -141,7 +141,16 @@ executiveSummary:
       checks: [STG-003]
 ```
 
-To leave a finding out of the report, set `include: false`. `validate` gives a warning, so that it is never left out by accident. You can also change `severity` to Red, Amber or Green. `validate` gives a warning when it is lower than the default of the check.
+To leave a finding out of the report, set `include: false`. `validate` gives a warning, so that it is never left out by accident. You can also change `severity` to Red, Amber or Green. If you make it lower than the default of the check, write why in `severityReason`, on the line below `severity`. The report then tells the client the default severity, the new one and your reason:
+
+```yaml
+findings:
+  STG-003:
+    severity: Amber
+    severityReason: "<Why the risk is lower here.>"
+```
+
+Change only these lines in the block that is already there. `validate` and `build` stop when the reason is missing. Your own findings have no default, so they need no reason.
 
 ### The action plan
 
@@ -322,7 +331,8 @@ The contents list and the page numbers need Word, because only Word knows where 
 | `Engagement file, client.tenantId` | The evidence is from another tenant than the client's. Use the evidence of this client, or correct the ID |
 | `evidence.tenantId is missing and the file has wording` | If the wording is about the tenant that the message names, write that ID in `evidence.tenantId`. If not, use a new findings file |
 | `has no finding in the report, because` | A warning. The message says why. Check that your text is right about that check |
-| `and the default is` | A warning. You lowered the severity. Check that you meant to |
+| `and the default is` | You lowered the severity. Write why in `severityReason`, or set the default again |
+| `has a severityReason, and its severity is not lower` | A warning. Remove the reason, or correct the severity |
 | `looks like a placeholder.` | A warning. Write your own text there |
 | `reviewedBy is empty and document.status is Final.` | Write who reviewed the report, or set the status to Draft |
 | `there is a long dash.` | Use a comma or a full stop |
