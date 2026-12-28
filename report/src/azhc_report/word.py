@@ -308,17 +308,18 @@ class Writer:
             properties = ("" if split else "<w:cantSplit/>") + ("<w:tblHeader/>" if header else "")
             return f"<w:tr><w:trPr>{properties}</w:trPr>{''.join(cells)}</w:tr>"
 
-        # Coloured cells get borders in their fill colour above and below: without them a thin white
-        # line can show. Not at the sides, which make Word leave a gap between the cells (measured in Word).
-        # Nothing above a header, in the cells or the table: any line there shows as a hairline (measured in Word).
-        def edges(colour: str, header: bool = False) -> str:
-            line = f'w:val="single" w:sz="4" w:space="0" w:color="{colour}"'
+        # A white line stands below each coloured cell and between two of them. Word leaves a sliver of the page
+        # at some of these joints, which shows beside any other colour. A thinner line is lost at some zoom levels.
+        # Not at the sides, which make Word leave a gap between the cells. Nothing above a header, in the cells or
+        # the table: any line there shows as a hairline (all measured in Word).
+        def edges(header: bool = False) -> str:
+            line = 'w:val="single" w:sz="8" w:space="0" w:color="FFFFFF"'
             top = 'w:val="nil"' if header else line
             return f"<w:top {top}/><w:bottom {line}/>"
 
         head = [cell(i, _paragraph(styles[HC_TABLE_HEADER], _runs(value, colour=self.look.accent_text),
                                    keep=short or splits or any(tall), centre=i in center or i == severity_col),
-                     fill=self.look.accent, borders=edges(self.look.accent, header=True), middle=True)
+                     fill=self.look.accent, borders=edges(header=True), middle=True)
                 for i, value in enumerate(headers)]
         out = [row(head, header=True)]
         for index, values in enumerate(rows):
@@ -331,7 +332,7 @@ class Writer:
                 if i == severity_col and value:
                     label, fill, colour = severity[value]
                     content = _paragraph(styles[HC_SEVERITY], _runs(label, colour=colour), keep=keep)
-                    cells.append(cell(i, content, fill=fill, borders=edges(fill),
+                    cells.append(cell(i, content, fill=fill, borders=edges(),
                                       middle=not tall[index]))
                     continue
                 content = "".join(_paragraph(styles[HC_TABLE_TEXT], _runs(line, links=True, strong=strong), keep=keep,
