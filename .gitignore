@@ -2,3 +2,14 @@
 out/
 Azure-HealthCheck_*.html
 testResults.xml
+
+# Report builder: client files and built reports never go in the repo.
+*.docx
+*.dotx
+*.pdf
+!report/src/azhc_report/data/default-template.docx
+findings.yaml
+engagement.yaml
+brand.yaml
+report/.venv/
+__pycache__/

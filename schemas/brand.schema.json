@@ -1,0 +1,67 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "AzHealthCheck report brand",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "template": {
+      "type": "string"
+    },
+    "logo": {
+      "type": "string"
+    },
+    "accent": {
+      "type": "string",
+      "pattern": "^#?[0-9A-Fa-f]{6}$"
+    },
+    "accentText": {
+      "type": "string",
+      "pattern": "^#?[0-9A-Fa-f]{6}$"
+    },
+    "severity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "Red": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "colour": {
+              "type": "string",
+              "pattern": "^#?[0-9A-Fa-f]{6}$"
+            }
+          }
+        },
+        "Amber": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "colour": {
+              "type": "string",
+              "pattern": "^#?[0-9A-Fa-f]{6}$"
+            }
+          }
+        },
+        "Green": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "colour": {
+              "type": "string",
+              "pattern": "^#?[0-9A-Fa-f]{6}$"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,60 @@
+# One health check engagement, for the report builder.
+# Copy this file to a folder outside the repository, name it engagement.yaml and
+# fill in the blanks. Type each value between the quotes.
+# Required: client name, every field under document, and one revision.
+
+client:
+  name: ""
+  # Optional.
+  shortName: ""
+  reference: ""
+  # The ID of the client's tenant. The builder then refuses evidence from another one.
+  tenantId: ""
+
+consultancy:
+  name: ""
+
+document:
+  title: ""
+  # Keep the quotes. Without them, 0.10 is a number and can lose its zero.
+  version: ""
+  # Draft or Final.
+  status: ""
+  # Year, month and day, for example 2027-06-30.
+  date: ""
+  author: ""
+
+# Add one entry for each version of the report.
+revisions:
+  - version: ""
+    date: ""
+    author: ""
+    change: ""
+
+# People who approve the report. The signature column stays empty in the report.
+approvers:
+  - organisation: ""
+    name: ""
+    title: ""
+    # The kind of approval this person gives.
+    type: ""
+
+# People who receive the report.
+distribution:
+  - organisation: ""
+    name: ""
+    title: ""
+    type: ""
+
+# What the health check covered and what it left out. One entry per line.
+scope:
+  included:
+    - ""
+  excluded:
+    - ""
+
+# Optional. Leave blank if there are none.
+requirements:
+  - ""
+assumptions:
+  - ""
